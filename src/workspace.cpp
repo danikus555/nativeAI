@@ -4,6 +4,8 @@
 #include <fstream>
 #include <stdexcept>
 #include <string>
+#include <unistd.h>
+#include <cerrno>
 namespace fs = std::filesystem;
 namespace nativeai {
 static void reject_symlinks(const fs::path& p) {
@@ -55,6 +57,31 @@ unsigned load_reserve(const fs::path& root) {
     }
     if (!found || in.bad()) throw std::runtime_error("invalid settings");
     return value;
+}
+void save_reserve(const fs::path& root, unsigned reserve) {
+    if(reserve<25 || reserve>90) throw std::runtime_error("reserve_percent must be 25..90");
+    (void)load_reserve(root);
+    const auto path=settings_file(root);
+    std::ifstream in(path);
+    std::string line,contents;
+    while(std::getline(in,line)){
+        if(line.rfind("reserve_percent=",0)==0)line="reserve_percent="+std::to_string(reserve);
+        contents+=line+"\n";
+    }
+    if(in.bad())throw std::runtime_error("cannot read settings for update");
+    auto temp=(path.parent_path()/".settings.XXXXXX").string();
+    int fd=mkstemp(temp.data());
+    if(fd<0)throw std::runtime_error("cannot create temporary settings");
+    bool ok=true;std::size_t written=0;
+    while(written<contents.size()){
+        auto n=write(fd,contents.data()+written,contents.size()-written);
+        if(n<0 && errno==EINTR)continue;
+        if(n<=0){ok=false;break;}written+=static_cast<std::size_t>(n);
+    }
+    if(ok && fsync(fd)!=0)ok=false;
+    if(close(fd)!=0)ok=false;
+    if(!ok){unlink(temp.c_str());throw std::runtime_error("cannot save settings");}
+    try {reject_symlinks(path);fs::rename(temp,path);}catch(...){unlink(temp.c_str());throw;}
 }
 void list_models(const fs::path& root, std::ostream& out) {
     const auto dir = root / "IN" / "MODELS";

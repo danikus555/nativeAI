@@ -5,6 +5,17 @@ Source: operator-provided NativeAI output, macOS System Information and Activity
 - Intel Core i7-9750H, 2.6 GHz, 6 physical cores / 12 logical CPUs, 32 GB RAM.
 - Intel UHD Graphics 630, 1536 MB dynamic maximum shared memory; AMD Radeon Pro 555X (dedicated VRAM capacity pending confirmation by device report).
 - Activity Monitor snapshot: physical 32.00 GB, memory used 17.10 GB, cached 8.91 GB, app 12.16 GB, wired 3.29 GB, compressed 1.65 GB, swap 1012.3 MB; graph green.
-- v0.0.1: startup and unit/CLI test suites passed on this Mac. v0.0.2 startup and unit/CLI test suites also passed. Metal reported both GPUs: Intel UHD Graphics 630 shared working set 1.50 GiB and AMD Radeon Pro 555X dedicated working set 4.00 GiB. Physical VRAM remains unverified.\n- v0.0.2 startup: free RAM 7.90 GiB, inactive 8.61 GiB, wired 3.51 GiB, compressed 1.64 GiB, estimated available 13.31 GiB, swap 0.99 GiB, workspace disk available 17.69 GiB, CPU load 4.7%, thermal nominal, reserve 25%, advisory ceiling 5.31 GiB, NORMAL.\n- Admission check: requested 8.00 GiB, estimated available 13.46 GiB, advisory ceiling 5.46 GiB, CRITICAL / DENIED; advice to close unused applications printed.\n- Compiler emitted a deprecation warning for kIOMasterPortDefault (not a compilation error). Follow-up uses kIOMainPortDefault for macOS Monterey; rerun pending.
+- v0.0.1: startup and unit/CLI test suites passed on this Mac. v0.0.2 startup and unit/CLI test suites also passed. Metal reported both GPUs: Intel UHD Graphics 630 shared working set 1.50 GiB and AMD Radeon Pro 555X dedicated working set 4.00 GiB. Physical VRAM remains unverified.
+- v0.0.2 startup: free RAM 7.90 GiB, inactive 8.61 GiB, wired 3.51 GiB, compressed 1.64 GiB, estimated available 13.31 GiB, swap 0.99 GiB, workspace disk available 17.69 GiB, CPU load 4.7%, thermal nominal, reserve 25%, advisory ceiling 5.31 GiB, NORMAL.
+- Admission check: requested 8.00 GiB, estimated available 13.46 GiB, advisory ceiling 5.46 GiB, CRITICAL / DENIED; advice to close unused applications printed.
+- Compiler emitted a deprecation warning for kIOMasterPortDefault (not a compilation error). Follow-up uses kIOMainPortDefault for macOS Monterey; subsequent v0.0.3 GUI startup succeeded.
 
 These observations are reference data, not fixed hardware assumptions or a simultaneous measurement with the earlier CLI output. Activity Monitor and native VM counters may differ; compare fresh snapshots. Do not copy serial numbers or UUIDs into diagnostics.
+
+
+## First CPU inference — v0.0.3 (operator-confirmed, 2026-12-16)
+
+- llama.cpp b5046 setup completed on macOS with Apple Clang 14.0.0 x86_64; Accelerate/BLAS enabled. Engine reported commit 74d4f5b.
+- Native GUI launched and generated a real response with Qwen2.5 1.5B Instruct Q4_K_M; GGUF v3 / qwen2 / 339 tensors, file 1.04 GiB, advisory estimate 2.33 GiB, ceiling 4.93 GiB at CLI inspection.
+- One recorded CLI trial: context 1024, generation cap 128, CPU threads 9, GPU offload 0; prompt evaluation 15 tokens / 131.86 ms (113.76 tok/s), decode 127 runs / 5430.15 ms (23.39 tok/s), reported load time 1012.97 ms, reported total 5752.86 ms. KV buffer 28.00 MiB, compute buffer 74.94 MiB. This is one measurement, not a statistically controlled benchmark; reported buffers are not peak process RSS.
+- v0.0.4 streaming GUI, settings and telemetry require a fresh physical validation.
