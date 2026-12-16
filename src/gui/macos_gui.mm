@@ -1,5 +1,14 @@
 #import <Cocoa/Cocoa.h>
 #import <WebKit/WebKit.h>
+#include "nativeai/utf8_stream.hpp"
+static NSString *clean(const std::string& value) {
+    return [[NSString alloc] initWithBytes:value.data() length:value.size() encoding:NSUTF8StringEncoding] ?: @"";
+}
+static BOOL validNumber(id value,NSInteger min,NSInteger max) {
+    if(![value isKindOfClass:NSNumber.class])return NO;
+    double d=[value doubleValue];NSInteger i=[value integerValue];
+    return d==static_cast<double>(i)&&i>=min&&i<=max;
+}
 @interface NativeWindow : NSObject <NSApplicationDelegate, WKScriptMessageHandler, WKNavigationDelegate>
 @property(nonatomic,strong) NSWindow *window;
 @property(nonatomic,strong) WKWebView *web;
@@ -7,6 +16,9 @@
 @property(nonatomic,strong) NSString *html;
 @property(nonatomic,strong) NSString *workspace;
 @property(nonatomic,strong) NSTask *task;
+@property(nonatomic,strong) NSTask *probe;
+@property(nonatomic,strong) NSString *taskAction;
+@property(nonatomic) BOOL stopped;
 @end
 @implementation NativeWindow
 - (void)send:(NSDictionary *)data {
@@ -20,43 +32,95 @@
     NSArray *all=[[NSFileManager defaultManager] contentsOfDirectoryAtPath:dir error:nullptr];
     NSMutableArray *names=[NSMutableArray array];
     for(NSString *name in all)if([name.pathExtension isEqualToString:@"gguf"])[names addObject:name];
+    [names sortUsingSelector:@selector(localizedStandardCompare:)];
     [self send:@{@"type":@"models",@"items":names,@"workspace":self.workspace}];
+}
+- (void)readPipe:(NSFileHandle *)reader collected:(NSMutableString *)collected streaming:(BOOL)streaming channel:(NSString *)channel {
+    nativeai::Utf8Stream decoder;NSUInteger total=0;constexpr NSUInteger cap=1048576;
+    while(YES) {
+        @autoreleasepool {
+            NSData *part=[reader availableData];if(!part.length)break;
+            if(total>=cap)continue;
+            NSUInteger n=MIN(part.length,cap-total);total+=n;
+            NSString *chunk=clean(decoder.feed(std::string_view(static_cast<const char*>(part.bytes),n)));
+            if(chunk.length){
+                [collected appendString:chunk];
+                if(streaming)dispatch_async(dispatch_get_main_queue(),^{[self send:@{@"type":@"stream",@"channel":channel,@"text":chunk}];});
+            }
+        }
+    }
+    NSString *tail=clean(decoder.feed("",true));
+    if(total>=cap)tail=[tail stringByAppendingString:@"\n[Output capped at 1 MiB]\n"];
+    if(tail.length){[collected appendString:tail];if(streaming)dispatch_async(dispatch_get_main_queue(),^{[self send:@{@"type":@"stream",@"channel":channel,@"text":tail}];});}
 }
 - (void)launch:(NSString *)action args:(NSArray<NSString *> *)params {
     if(self.task){[self send:@{@"type":@"error",@"text":@"A task is already running."}];return;}
     NSTask *task=[NSTask new];
     task.executableURL=[NSURL fileURLWithPath:self.cli];
     task.arguments=[params arrayByAddingObjectsFromArray:@[@"--workspace",self.workspace]];
-    NSPipe *pipe=[NSPipe pipe];task.standardOutput=pipe;task.standardError=pipe;
+    NSPipe *output=[NSPipe pipe],*errors=[NSPipe pipe];task.standardOutput=output;task.standardError=errors;
     task.standardInput=[NSFileHandle fileHandleWithNullDevice];
     NSError *error=nil;
     if(![task launchAndReturnError:&error]){[self send:@{@"type":@"error",@"text":error.localizedDescription?:@"Cannot launch core"}];return;}
-    self.task=task;
+    self.task=task;self.taskAction=action;self.stopped=NO;
+    BOOL streaming=[action isEqualToString:@"run"];
     [self send:@{@"type":@"busy",@"action":action}];
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0), ^{
-        NSMutableData *buffer=[NSMutableData data];
-        NSFileHandle *reader=pipe.fileHandleForReading;
-        while(YES) {
-            NSData *part=[reader availableData];if(!part.length)break;
-            if(buffer.length<1048576){NSUInteger n=MIN(part.length,1048576-buffer.length);[buffer appendBytes:part.bytes length:n];}
-        }
+    NSMutableString *answer=[NSMutableString string],*log=[NSMutableString string];
+    dispatch_group_t group=dispatch_group_create();
+    dispatch_queue_t queue=dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0);
+    dispatch_group_async(group,queue,^{[self readPipe:output.fileHandleForReading collected:answer streaming:streaming channel:@"answer"];});
+    dispatch_group_async(group,queue,^{[self readPipe:errors.fileHandleForReading collected:log streaming:streaming channel:@"log"];});
+    dispatch_group_async(group,queue,^{[task waitUntilExit];});
+    dispatch_group_notify(group,dispatch_get_main_queue(), ^{
+        BOOL stopped=self.stopped;self.task=nil;self.taskAction=nil;
+        [self send:@{@"type":@"result",@"action":action,@"text":answer,@"log":log,@"exit":@(task.terminationStatus),@"stopped":@(stopped)}];
+        if([action isEqualToString:@"start"])[self models];
+    });
+}
+- (void)telemetry {
+    // Separate bounded probe; never rediscover GPU during regular samples.
+    if(self.probe || (self.task && ![self.taskAction isEqualToString:@"run"]))return;
+    NSTask *task=[NSTask new];NSString *workspace=[self.workspace copy];
+    task.executableURL=[NSURL fileURLWithPath:self.cli];task.arguments=@[@"telemetry",@"--workspace",workspace];
+    NSPipe *pipe=[NSPipe pipe];task.standardOutput=pipe;task.standardError=pipe;task.standardInput=[NSFileHandle fileHandleWithNullDevice];
+    NSError *error=nil;if(![task launchAndReturnError:&error])return;
+    self.probe=task;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0),^{
+        NSMutableString *text=[NSMutableString string];[self readPipe:pipe.fileHandleForReading collected:text streaming:NO channel:@""];
         [task waitUntilExit];
-        NSString *output=[[NSString alloc]initWithData:buffer encoding:NSUTF8StringEncoding];
-        if(!output)output=@"Output contained invalid UTF-8.";
-        dispatch_async(dispatch_get_main_queue(), ^{
-            self.task=nil;
-            [self send:@{@"type":@"result",@"action":action,@"text":output,@"exit":@(task.terminationStatus)}];
-            if([action isEqualToString:@"start"])[self models];
+        dispatch_async(dispatch_get_main_queue(),^{
+            self.probe=nil;
+            if(task.terminationStatus==0 && [self.workspace isEqualToString:workspace]) [self send:@{@"type":@"telemetry",@"text":text}];
+            else if([self.workspace isEqualToString:workspace]) [self send:@{@"type":@"telemetry-error"}];
         });
     });
+}
+- (void)save:(NSDictionary *)data {
+    NSString *kind=data[@"kind"],*text=data[@"text"];
+    if(![kind isKindOfClass:NSString.class]||![text isKindOfClass:NSString.class]||[text lengthOfBytesUsingEncoding:NSUTF8StringEncoding]>4194304)return;
+    BOOL isLog=[kind isEqualToString:@"log"];
+    if(!isLog&&![kind isEqualToString:@"answer"])return;
+    NSSavePanel *panel=[NSSavePanel savePanel];panel.allowedFileTypes=@[@"txt"];
+    panel.directoryURL=[NSURL fileURLWithPath:[self.workspace stringByAppendingPathComponent:(isLog?@"LOGS":@"OUT")]];
+    panel.nameFieldStringValue=isLog?@"nativeai-diagnostics.txt":@"nativeai-answer.txt";
+    if([panel runModal]!=NSModalResponseOK)return;
+    NSError *error=nil;
+    BOOL ok=[text writeToURL:panel.URL atomically:YES encoding:NSUTF8StringEncoding error:&error];
+    [self send:@{@"type":@"saved",@"text":ok?@"Saved.":(error.localizedDescription?:@"Save failed.")}];
 }
 - (void)userContentController:(WKUserContentController *)controller didReceiveScriptMessage:(WKScriptMessage *)message {
     (void)controller;
     if(!message.frameInfo.mainFrame||![message.body isKindOfClass:NSDictionary.class])return;
     NSDictionary *data=message.body;NSString *action=data[@"action"];
     if(![action isKindOfClass:NSString.class])return;
-    if([action isEqualToString:@"stop"]){if(self.task.isRunning)[self.task terminate];return;}
+    if([action isEqualToString:@"stop"]){if(self.task.isRunning){self.stopped=YES;[self.task terminate];}return;}
+    if([action isEqualToString:@"telemetry"]){[self telemetry];return;}
     if(self.task)return;
+    if([action isEqualToString:@"save"]){[self save:data];return;}
+    if([action isEqualToString:@"set-reserve"]){
+        id percent=data[@"percent"];if(!validNumber(percent,25,90))return;
+        [self launch:action args:@[@"set-reserve",@"--percent",[percent stringValue]]];return;
+    }
     if([action isEqualToString:@"choose"]){
         NSOpenPanel *panel=[NSOpenPanel openPanel];panel.canChooseDirectories=YES;panel.canChooseFiles=NO;panel.canCreateDirectories=YES;panel.allowsMultipleSelection=NO;
         if([panel runModal]==NSModalResponseOK){self.workspace=panel.URL.path;[self launch:@"start" args:@[@"start"]];}return;
@@ -65,31 +129,34 @@
     if([action isEqualToString:@"models"]){[self models];return;}
     if([action isEqualToString:@"inspect"]||[action isEqualToString:@"run"]){
         NSString *model=data[@"model"],*prompt=data[@"prompt"];
-        if(![model isKindOfClass:NSString.class]||model.length==0)return;
-        if([action isEqualToString:@"inspect"]){[self launch:action args:@[@"inspect",@"--model",model]];return;}
-        if(![prompt isKindOfClass:NSString.class]||prompt.length==0||[prompt lengthOfBytesUsingEncoding:NSUTF8StringEncoding]>4000)return;
-        [self launch:action args:@[@"run",@"--model",model,@"--prompt",prompt]];
+        id context=data[@"context"],tokens=data[@"tokens"],threads=data[@"threads"];
+        if(![model isKindOfClass:NSString.class]||!model.length||!validNumber(context,256,8192))return;
+        NSMutableArray *args=[NSMutableArray arrayWithArray:@[action,@"--model",model,@"--context",[context stringValue]]];
+        if([action isEqualToString:@"run"]){
+            if(![prompt isKindOfClass:NSString.class]||!prompt.length||[prompt lengthOfBytesUsingEncoding:NSUTF8StringEncoding]>4000||!validNumber(tokens,1,2048)||!validNumber(threads,0,1024))return;
+            [args addObjectsFromArray:@[@"--prompt",prompt,@"--tokens",[tokens stringValue]]];
+            if([threads integerValue]) [args addObjectsFromArray:@[@"--threads",[threads stringValue]]];
+        }
+        [self launch:action args:args];
     }
 }
 - (void)webView:(WKWebView *)webView decidePolicyForNavigationAction:(WKNavigationAction *)action decisionHandler:(void (^)(WKNavigationActionPolicy))handler {
-    (void)webView;
-    NSURL *url=action.request.URL;
+    (void)webView;NSURL *url=action.request.URL;
     handler(url.isFileURL&&[url.path isEqualToString:self.html]?WKNavigationActionPolicyAllow:WKNavigationActionPolicyCancel);
 }
 - (void)applicationDidFinishLaunching:(NSNotification *)note {
     (void)note;
-    WKWebViewConfiguration *config=[WKWebViewConfiguration new];
-    config.websiteDataStore=WKWebsiteDataStore.nonPersistentDataStore;
+    WKWebViewConfiguration *config=[WKWebViewConfiguration new];config.websiteDataStore=WKWebsiteDataStore.nonPersistentDataStore;
     [config.userContentController addScriptMessageHandler:self name:@"nativeai"];
     self.web=[[WKWebView alloc] initWithFrame:NSZeroRect configuration:config];self.web.navigationDelegate=self;
-    self.window=[[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,1080,760) styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskResizable|NSWindowStyleMaskMiniaturizable backing:NSBackingStoreBuffered defer:NO];
+    self.window=[[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,1120,790) styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskResizable|NSWindowStyleMaskMiniaturizable backing:NSBackingStoreBuffered defer:NO];
     self.window.title=@"NativeAI";self.window.minSize=NSMakeSize(680,520);self.window.contentView=self.web;
     [self.window center];[self.window makeKeyAndOrderFront:nil];
     NSURL *url=[NSURL fileURLWithPath:self.html];[self.web loadFileURL:url allowingReadAccessToURL:url.URLByDeletingLastPathComponent];
     [NSApp activateIgnoringOtherApps:YES];
 }
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)sender{(void)sender;return YES;}
-- (void)applicationWillTerminate:(NSNotification *)note{(void)note;if(self.task.isRunning)[self.task terminate];[self.web.configuration.userContentController removeScriptMessageHandlerForName:@"nativeai"];}
+- (void)applicationWillTerminate:(NSNotification *)note{(void)note;if(self.task.isRunning)[self.task terminate];if(self.probe.isRunning)[self.probe terminate];[self.web.configuration.userContentController removeScriptMessageHandlerForName:@"nativeai"];}
 @end
 int main(int argc,char **argv){
     @autoreleasepool{

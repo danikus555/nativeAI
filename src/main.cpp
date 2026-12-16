@@ -12,11 +12,11 @@
 #include <thread>
 namespace fs=std::filesystem;
 using U=std::uint64_t;
-static void show_bytes(const char* label, std::optional<U> value) {
-    std::cout << label << ": ";
-    if(value) std::cout << std::fixed << std::setprecision(2) << static_cast<double>(*value)/1073741824.0 << " GiB";
-    else std::cout << "unavailable";
-    std::cout << '\n';
+static void show_bytes(const char* label, std::optional<U> value, std::ostream& out=std::cout) {
+    out << label << ": ";
+    if(value) out << std::fixed << std::setprecision(2) << static_cast<double>(*value)/1073741824.0 << " GiB";
+    else out << "unavailable";
+    out << '\n';
 }
 static U parse_positive(const std::string& value,U max) {
     U n=0;
@@ -25,14 +25,16 @@ static U parse_positive(const std::string& value,U max) {
     return n;
 }
 static void help() {
-    std::cout<<"NativeAI 0.0.3\nUsage: nativeai [start|status|models|check|watch|inspect|run|--help|--version] [--workspace PATH]\n"
+    std::cout<<"NativeAI 0.0.4\nUsage: nativeai [start|status|telemetry|models|check|watch|inspect|run|set-reserve|--help|--version] [--workspace PATH]\n"
     "start    Initialize workspace and show diagnostics (default)\n"
     "status   Show hardware, telemetry and estimated budget\n"
     "models   List .gguf candidate files without loading them\n"
     "check    --required-mib N: advisory admission check, exit 2 if denied\n"
     "watch    --samples N (default 5, max 120), sample about once per second\n"
     "inspect  --model FILE: inspect GGUF header / estimate memory\n"
-    "run      --model FILE --prompt TEXT [--context N] [--tokens N]: run local CPU inference\n";
+    "run      --model FILE --prompt TEXT [--context N] [--tokens N] [--threads N]: run local CPU inference\n"
+    "telemetry   Sample counters without GPU rediscovery\n"
+    "set-reserve --percent N: save memory reserve (25..90)\n";
 }
 static void print_hardware(const nativeai::Hardware& h) {
     std::cout<<"OS: "<<h.os<<"\nArchitecture: "<<h.architecture<<"\nCPU: "<<(h.cpu.empty()?"unavailable":h.cpu)<<"\nPhysical CPU cores: ";
@@ -73,10 +75,10 @@ int main(int argc,char** argv) {
         std::string cmd="start"; int i=1;
         if(i<argc && std::string(argv[i])!="--workspace") cmd=argv[i++];
         if(cmd=="--help" && i==argc){help();return 0;}
-        if(cmd=="--version" && i==argc){std::cout<<"0.0.3\n";return 0;}
-        if(cmd!="start" && cmd!="status" && cmd!="models" && cmd!="check" && cmd!="watch" && cmd!="inspect" && cmd!="run") throw std::runtime_error("unknown command; use --help");
+        if(cmd=="--version" && i==argc){std::cout<<"0.0.4\n";return 0;}
+        if(cmd!="start" && cmd!="status" && cmd!="models" && cmd!="check" && cmd!="watch" && cmd!="inspect" && cmd!="run" && cmd!="telemetry" && cmd!="set-reserve") throw std::runtime_error("unknown command; use --help");
         fs::path root="NativeAI-data"; bool explicit_root=false,explicit_samples=false;
-        U samples=5; std::optional<U> required; std::string model,prompt; unsigned context=1024,tokens=128; bool got_context=false,got_tokens=false;
+        U samples=5; std::optional<U> required; std::string model,prompt; unsigned context=1024,tokens=128; bool got_context=false,got_tokens=false; std::optional<unsigned> threads,percent;
         while(i<argc) {
             std::string flag=argv[i++];
             if(i==argc) throw std::runtime_error("missing option value");
@@ -87,47 +89,57 @@ int main(int argc,char** argv) {
             else if(flag=="--model" && (cmd=="inspect"||cmd=="run") && model.empty() && !value.empty()) model=value;
             else if(flag=="--prompt" && cmd=="run" && prompt.empty() && !value.empty() && value.size()<=4000) prompt=value;
             else if(flag=="--context" && (cmd=="run"||cmd=="inspect") && !got_context) {context=static_cast<unsigned>(parse_positive(value,8192)); got_context=true;}
-            else if(flag=="--tokens" && cmd=="run" && !got_tokens) {tokens=static_cast<unsigned>(parse_positive(value,256));got_tokens=true;}
+            else if(flag=="--tokens" && cmd=="run" && !got_tokens) {tokens=static_cast<unsigned>(parse_positive(value,2048));got_tokens=true;}
+            else if(flag=="--threads" && cmd=="run" && !threads)threads=static_cast<unsigned>(parse_positive(value,1024));
+            else if(flag=="--percent" && cmd=="set-reserve" && !percent)percent=static_cast<unsigned>(parse_positive(value,90));
             else throw std::runtime_error("unexpected or duplicate option");
         }
         if(cmd=="check" && !required) throw std::runtime_error("check requires --required-mib N");
         if(cmd=="models"){nativeai::list_models(root,std::cout);return 0;}
         if(cmd=="start") nativeai::initialize_workspace(root);
+        if(cmd=="set-reserve") {
+            if(!percent)throw std::runtime_error("set-reserve requires --percent N");
+            nativeai::save_reserve(root,*percent);
+            std::cout<<"Reserve policy: "<<*percent<<"%\n";return 0;
+        }
         unsigned reserve=nativeai::load_reserve(root);
         if(cmd=="inspect" || cmd=="run") {
+            auto& out=cmd=="run"?std::cerr:std::cout;
             if(model.empty()) throw std::runtime_error("--model FILE required");
             const auto path=nativeai::model_path(root,model);
             const auto info=nativeai::inspect_gguf(path);
             auto estimate=nativeai::estimate_model_bytes(info,context);
-            std::cout<<"Model: "<<info.name<<"\nGGUF version: "<<info.version<<"\nArchitecture: "<<info.architecture<<"\nTensors: "<<info.tensors<<"\n";
-            if(info.file_type) std::cout<<"GGUF file type ID: "<<*info.file_type<<'\n';
-            show_bytes("File size",info.bytes);
-            show_bytes("Estimated model RAM including KV cache and headroom",estimate);
+            out<<"Model: "<<info.name<<"\nGGUF version: "<<info.version<<"\nArchitecture: "<<info.architecture<<"\nTensors: "<<info.tensors<<"\n";
+            if(info.file_type) out<<"GGUF file type ID: "<<*info.file_type<<'\n';
+            show_bytes("File size",info.bytes,out);
+            show_bytes("Estimated model RAM including KV cache and headroom",estimate,out);
             auto h=nativeai::detect_hardware(root.string(),false);
             auto budget=nativeai::plan_budget(h,reserve);
-            show_bytes("Current memory planning ceiling",budget.memory_bytes);
+            show_bytes("Current memory planning ceiling",budget.memory_bytes,out);
             const auto assessment=nativeai::assess_resources(h,budget,estimate);
             if(!estimate||!assessment.approved) {
-                std::cout<<"Admission estimate: DENIED\n"<<(estimate?assessment.message:"Unsupported or incomplete metadata for this memory estimate.")<<'\n';
+                out<<"Admission estimate: DENIED\n"<<(estimate?assessment.message:"Unsupported or incomplete metadata for this memory estimate.")<<'\n';
                 return 2;
             }
-            std::cout<<"Admission estimate: PASS (advisory, not an OS quota)\n";
+            out<<"Admission estimate: PASS (advisory, not an OS quota)\n";
             if(cmd=="inspect")return 0;
             if(prompt.empty())throw std::runtime_error("--prompt TEXT required");
             if(tokens>=context)throw std::runtime_error("token limit must be smaller than context");
             if(prompt.size()+tokens+64>context)throw std::runtime_error("prompt too large for conservative byte-based context guard");
             const char* engine=std::getenv("NATIVEAI_ENGINE");
             if(!engine||!*engine)throw std::runtime_error("engine missing; use ./run.sh and ./setup-engine.sh");
-            std::cout<<"Starting local CPU inference (no GPU offload).\n"<<std::flush;
-            return nativeai::run_llama(fs::absolute(engine),path,info,prompt,context,tokens,budget.suggested_workers);
+            unsigned selected=threads.value_or(budget.suggested_workers);
+            if(!selected || selected>budget.suggested_workers)throw std::runtime_error("requested threads exceed current resource policy");
+            out<<"Starting local CPU inference (no GPU offload), threads: "<<selected<<"\n"<<std::flush;
+            return nativeai::run_llama(fs::absolute(engine),path,info,prompt,context,tokens,selected);
         }
-        std::cout<<"NativeAI 0.0.3 | diagnostics and advisory resource policy\n";
+        std::cout<<"NativeAI 0.0.4 | diagnostics and advisory resource policy\n";
         nativeai::PressureFilter filter;
         for(U j=0;j<(cmd=="watch"?samples:1);++j) {
-            auto h=nativeai::detect_hardware(root.string(),j==0 && cmd!="check");
+            auto h=nativeai::detect_hardware(root.string(),j==0 && cmd!="check" && cmd!="telemetry");
             auto b=nativeai::plan_budget(h,reserve);
             auto result=nativeai::assess_resources(h,b,required);
-            if(j==0 && cmd!="check") print_hardware(h);
+            if(j==0 && cmd!="check" && cmd!="telemetry") print_hardware(h);
             if(cmd=="watch") std::cout<<"\nSample "<<j+1<<"/"<<samples<<'\n';
             print_sample(h,b);
             const auto stable=filter.update(result.pressure);

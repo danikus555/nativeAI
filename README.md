@@ -1,6 +1,6 @@
 # NativeAI
 
-Hardware-adaptive local AI runtime. Version **0.0.3 — native macOS GUI and experimental CPU inference adapter**. Real model inference and the GUI require physical validation.
+Hardware-adaptive local AI runtime. Version **0.0.4 — streaming GUI, live resource monitor and configurable inference**. Previous v0.0.3 CPU inference is physically validated; this update awaits a macOS rerun.
 
 ## Start on macOS or Linux
 
@@ -54,7 +54,7 @@ See [architecture](docs/ARCHITECTURE.md) and [Gherkin requirements](docs/require
 
 ## Validation
 
-Linux: v0.0.3 launcher, budget, GGUF metadata, subprocess adapter and CLI tests executed in development; JavaScript syntax checked. Actual llama.cpp download/build was blocked by the development environment TLS trust failure; no real inference or physical macOS GUI test was performed. macOS Monterey: v0.0.1 and v0.0.2 launcher and unit/CLI tests passed on the first physical Intel Mac. Both Metal GPUs were discovered; the 8 GiB admission request was correctly denied. The follow-up IOKit deprecation fix awaits a rerun. Windows, Android, GPU execution and Raspberry Pi-specific builds are future work. No safety certification is claimed.
+Linux: v0.0.4 launcher, budget, GGUF metadata, UTF-8 streaming, subprocess adapter and CLI tests executed in development; JavaScript syntax checked. macOS Monterey: v0.0.1/v0.0.2 tests and v0.0.3 GUI, llama.cpp build and real CPU inference passed on the first physical Intel Mac. One measured v0.0.3 decode rate was 23.39 tok/s (see reference platform). v0.0.4 GUI needs physical validation. Windows, Android, GPU execution and Raspberry Pi-specific builds are future work. No safety certification is claimed.
 
 ## Resource advisory commands (v0.0.2)
 
@@ -72,7 +72,7 @@ From the repository folder:
 ./run.sh gui
 ```
 
-This builds and opens an AppKit window hosting local HTML/CSS/Vanilla JS via WKWebView. No browser server, Electron, Node or account is required. The window communicates with the same CLI/core via a fixed message allowlist and NSTask, with no shell evaluation. Refresh hardware, choose a workspace, list models, inspect requirements and generate a single response. Stop terminates the current NativeAI subprocess, not third-party applications. Output is displayed when the task ends. The GUI is intentionally macOS-only at this stage; CLI remains macOS/Linux. UI files are local and external navigation is blocked, but this is not an OS sandbox.
+This builds and opens an AppKit window hosting local HTML/CSS/Vanilla JS via WKWebView. No browser server, Electron, Node or account is required. The window communicates with the same CLI/core via a fixed message allowlist and NSTask, with no shell evaluation. Refresh hardware, choose a workspace, list models, inspect requirements and generate a single response. Stop terminates the current NativeAI subprocess, not third-party applications. Output is streamed as available from stdout; stderr carries the technical log. Independent readers avoid blocking one stream on the other. The GUI is intentionally macOS-only at this stage; CLI remains macOS/Linux. UI files are local and external navigation is blocked, but this is not an OS sandbox.
 
 ## First local model
 
@@ -94,4 +94,17 @@ This builds and opens an AppKit window hosting local HTML/CSS/Vanilla JS via WKW
    ./run.sh run --model qwen2.5-1.5b-instruct-q4_k_m.gguf --prompt "Explain what a CPU does."
    ```
 
-The parser bounds header reads and supports little-endian v2/v3 GGUF metadata. The conservative estimate is limited to llama/qwen2 decoder architectures: file bytes + FP16 KV estimate + 25% of file bytes + 1 GiB margin. Unknown architecture/incomplete metadata or insufficient estimated memory denies execution. The estimator is heuristic and not a hard memory cap; full tensor validation remains the external engine's responsibility. Defaults: 1024 context, 128 generated tokens; CLI allows up to 8192 context / 256 tokens, subject to conservative prompt-byte guard and admission. No GPU offload, automatic model downloads, background inference, arbitrary tools, or persistent chat history. No OS-level filesystem/network sandbox yet; use only trusted local model files and engine.
+The parser bounds header reads and supports little-endian v2/v3 GGUF metadata. The conservative estimate is limited to llama/qwen2 decoder architectures: file bytes + FP16 KV estimate + 25% of file bytes + 1 GiB margin. Unknown architecture/incomplete metadata or insufficient estimated memory denies execution. The estimator is heuristic and not a hard memory cap; full tensor validation remains the external engine's responsibility. Defaults: 1024 context, 128 generated tokens; CLI allows up to 8192 context / 2048 tokens, subject to conservative prompt-byte guard and admission. No GPU offload, automatic model downloads, persistent model process, arbitrary tools, or persistent chat history. No OS-level filesystem/network sandbox yet; use only trusted local model files and engine.
+
+## v0.0.4 update
+
+Existing engine/model files in .deps and workspace are reused; no engine rebuild or model download is needed for this update. Launch `./run.sh gui`. The GUI supports:
+
+- Separate streaming answer and technical logs, with bounded UTF-8 decoding; performance figures parsed from the engine's final diagnostics (generation and prompt tokens/sec, reported total seconds).
+- Live telemetry every four seconds, using a distinct sample process without GPU discovery; CPU and RAM-budget history graphs show up to 60 recent samples, including during inference. Unavailable samples are not converted to zero. The state is advisory and does not change CPU frequency or terminate applications.
+- Select context, max output tokens and explicit CPU worker count (never above the current policy recommendation). Default GUI context/output is 2048/256; actual output may stop earlier. Compare thread counts manually under the same conditions.
+- Reserve policy of 25–90% saved atomically to the existing settings file, preserving comments. Changes are disabled in the GUI while inference runs.
+- Optional Save answer and Save log through a native file picker defaulting to OUT and LOGS respectively; no automatic persistent prompt/output logging.
+- CLI `telemetry`, `set-reserve --percent N`, and `run --threads N --context N --tokens N`.
+
+Persistent model loading, conversation history, automatic thread benchmarking, GPU inference, watchdog-based enforcement and general OS isolation are not implemented. Every prompt still starts a fresh CPU engine. Live telemetry is observation, not guaranteed closed-loop real-time control.

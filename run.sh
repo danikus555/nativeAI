@@ -33,6 +33,8 @@ if [[ "${1:-}" == --test ]]; then
   "$ROOT/build/budget_test"
   "$COMPILER" "${flags[@]}" "$ROOT/tests/model_test.cpp" "$ROOT/src/model.cpp" -o "$ROOT/build/model_test"
   "$ROOT/build/model_test"
+  "$COMPILER" "${flags[@]}" "$ROOT/tests/utf8_test.cpp" -o "$ROOT/build/utf8_test"
+  "$ROOT/build/utf8_test"
 fi
 # No dependency downloads; compile with the local toolchain. Publish only a successful build.
 TMP="$(mktemp "$ROOT/build/nativeai.XXXXXX")"
@@ -47,7 +49,7 @@ if [[ "${1:-}" == gui || "${1:-}" == --gui ]]; then
   shift
   if [[ "$(uname -s)" != Darwin ]]; then echo 'GUI currently macOS-only; use CLI on Linux.' >&2; exit 1; fi
   if [[ $# -ne 0 ]]; then echo 'Usage: ./run.sh gui' >&2; exit 1; fi
-  "$COMPILER" -std=c++20 -O2 -Wall -Wextra -fobjc-arc "$ROOT/src/gui/macos_gui.mm" -framework Cocoa -framework WebKit -o "$ROOT/build/nativeai-gui"
+  "$COMPILER" -std=c++20 -O2 -Wall -Wextra -fobjc-arc -I"$ROOT/include" "$ROOT/src/gui/macos_gui.mm" -framework Cocoa -framework WebKit -o "$ROOT/build/nativeai-gui"
   exec "$ROOT/build/nativeai-gui" "$ROOT/build/nativeai" "$ROOT/ui/index.html" "$(pwd -P)/NativeAI-data"
 fi
 # Commands execute in the caller's working directory; default data is therefore local to it.
