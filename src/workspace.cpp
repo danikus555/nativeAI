@@ -29,7 +29,7 @@ void initialize_workspace(const fs::path& root) {
     reject_symlinks(file);
     if (!fs::exists(file)) {
         std::ofstream out(file);
-        if (!out || !(out << "# NativeAI v0.0.1: planning only; not an enforced quota\nreserve_percent=25\n")) throw std::runtime_error("cannot write settings");
+        if (!out || !(out << "# NativeAI: planning only; not an enforced quota\nreserve_percent=25\n")) throw std::runtime_error("cannot write settings");
         out.close();
         if (!out) throw std::runtime_error("cannot save settings");
     }

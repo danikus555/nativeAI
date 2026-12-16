@@ -1,4 +1,4 @@
-#include "nativeai/budget.hpp"
+#include "nativeai/pressure.hpp"
 #include <cassert>
 #include <iostream>
 #include <stdexcept>
@@ -15,5 +15,32 @@ int main() {
     h.logical_cores=0; assert(nativeai::plan_budget(h,25).suggested_workers==0);
     bool caught=false; try { (void)nativeai::plan_budget(h,0); } catch (const std::invalid_argument&) { caught=true; }
     assert(caught);
+    using nativeai::Pressure;
+    h.ram_total=3200; h.ram_available=3000;
+    auto budget=nativeai::plan_budget(h,25);
+    assert(nativeai::assess_resources(h,budget,2200).approved);
+    assert(!nativeai::assess_resources(h,budget,2201).approved);
+    assert(nativeai::assess_resources(h,budget,2201).pressure==Pressure::critical);
+    h.ram_available=1000; budget=nativeai::plan_budget(h,25);
+    assert(nativeai::assess_resources(h,budget).pressure==Pressure::warning);
+    h.ram_available=800; budget=nativeai::plan_budget(h,25);
+    assert(nativeai::assess_resources(h,budget).pressure==Pressure::critical);
+    h.ram_available.reset(); budget=nativeai::plan_budget(h,25);
+    assert(nativeai::assess_resources(h,budget).pressure==Pressure::unknown);
+    h.ram_available=3000; h.thermal="critical"; budget=nativeai::plan_budget(h,25);
+    assert(!nativeai::assess_resources(h,budget,100).approved);
+    nativeai::PressureFilter filter;
+    assert(filter.update(Pressure::normal)==Pressure::normal);
+    assert(filter.update(Pressure::critical)==Pressure::critical);
+    assert(filter.update(Pressure::normal)==Pressure::critical);
+    assert(filter.update(Pressure::normal)==Pressure::critical);
+    assert(filter.update(Pressure::normal)==Pressure::normal);
+    assert(filter.update(Pressure::unknown)==Pressure::unknown);
+    assert(filter.update(Pressure::normal)==Pressure::unknown);
+    assert(filter.update(Pressure::unknown)==Pressure::unknown);
+    assert(filter.update(Pressure::normal)==Pressure::unknown);
+    assert(nativeai::estimate_macos_available(3200,600,1000,300,200)==1700);
+    assert(nativeai::estimate_macos_available(3200,600,3200,300,200)==600);
+    assert(!nativeai::estimate_macos_available(3200,3300,1000,300,200));
     std::cout << "Budget tests: PASS\n";
 }

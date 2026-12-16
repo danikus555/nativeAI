@@ -18,18 +18,24 @@ if ! command -v "$COMPILER" >/dev/null 2>&1; then
 fi
 mkdir -p "$ROOT/build"
 flags=(-std=c++20 -O2 -Wall -Wextra -Wpedantic -pthread -I"$ROOT/include")
+platform_sources=()
+platform_flags=()
+if [[ "$(uname -s)" == Darwin ]]; then
+  platform_sources=("$ROOT/src/platform/macos_devices.mm")
+  platform_flags=(-framework Foundation -framework Metal -framework IOKit)
+fi
 TEST_MODE=0
 if [[ "${1:-}" == --test ]]; then
   TEST_MODE=1
   shift
   if [[ $# -ne 0 ]]; then echo 'Usage: ./run.sh --test' >&2; exit 1; fi
-  "$COMPILER" "${flags[@]}" "$ROOT/tests/budget_test.cpp" "$ROOT/src/budget.cpp" -o "$ROOT/build/budget_test"
+  "$COMPILER" "${flags[@]}" "$ROOT/tests/budget_test.cpp" "$ROOT/src/budget.cpp" "$ROOT/src/pressure.cpp" "$ROOT/src/platform/posix.cpp" "${platform_sources[@]}" "${platform_flags[@]}" -o "$ROOT/build/budget_test"
   "$ROOT/build/budget_test"
 fi
 # No dependency downloads; compile with the local toolchain. Publish only a successful build.
 TMP="$(mktemp "$ROOT/build/nativeai.XXXXXX")"
 trap 'rm -f -- "$TMP"' EXIT
-"$COMPILER" "${flags[@]}" "$ROOT/src/main.cpp" "$ROOT/src/budget.cpp" "$ROOT/src/workspace.cpp" "$ROOT/src/platform/posix.cpp" -o "$TMP"
+"$COMPILER" "${flags[@]}" "$ROOT/src/main.cpp" "$ROOT/src/budget.cpp" "$ROOT/src/workspace.cpp" "$ROOT/src/platform/posix.cpp" "$ROOT/src/pressure.cpp" "${platform_sources[@]}" "${platform_flags[@]}" -o "$TMP"
 mv -f -- "$TMP" "$ROOT/build/nativeai"
 if [[ "$TEST_MODE" == 1 ]]; then
   exec bash "$ROOT/tests/cli_test.sh" "$ROOT/build/nativeai"
