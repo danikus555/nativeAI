@@ -29,3 +29,8 @@ These observations are reference data, not fixed hardware assumptions or a simul
 - Long run: context 4096, max output 2048, 1934 eval runs, 20.67 tok/s, 95.05 s engine total. Thermal nominal to fair after approximately 50 s. 24 telemetry points, CPU load 78.28–86.72%, additional RAM budget 4.55–5.17 GiB.
 - Journal had 305 valid JSON lines and seven matched completed inference events, all exit 0.
 - v0.0.6 Metal is experimental, not physically validated; compare same prompt, context, seed, output limit and threads.
+
+
+## v0.0.6 physical CPU and Metal comparison (16–17 December 2026)
+
+Operator reports CPU and experimental Metal engine execution on the same reference Mac, including verified 29/29 offloaded layers on AMD. CPU 9/6/4 thread decode rates: 21.59/21.45/20.77 tok/s; two 2-thread runs: 16.54 and 17.02 tok/s. Metal 7/14/21/29 layers with 9 CPU threads: 15.26/12.03/10.16/8.72 tok/s; 29 layers with 6 threads: 8.53 tok/s. These are observed rates under one natural-language prompt, variable output lengths, not controlled fixed-token repeated benchmarks. See [systems engineering analysis](analysys.doc). Physical VRAM capacity remains unverified. v0.0.7 dynamic telemetry/API/calibration are proposed, not implemented.

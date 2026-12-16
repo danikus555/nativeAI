@@ -54,3 +54,60 @@ Core and macOS GUI reuse one C++ logger module with zlib compression and POSIX i
 ## V0.0.6 — experimental Metal
 
 A separate pinned engine worktree and build isolates Metal from the baseline CPU binary. The hardware adapter exposes Metal registry IDs; a pure conservative GPU planner selects the eligible dedicated GPU and caps its planning ceiling at 75% of the smaller known capacity/recommended working set. Core admission keeps the full host RAM estimate, and engine argument delivery uses execv (no shell). An explicit registry ID patch binds the experimental engine to the GPU chosen by core. No automatic fallback/replay; user can rerun CPU mode. GPU utilization, operator-level GPU validation, live adaptive scheduling and OS-enforced limits are not implemented. 
+
+## V0.0.7 — proposed: live hardware telemetry, API and adaptive calibration
+
+Status: design only. v0.0.6 was physically exercised on the reference Intel Mac on 16–17 December 2026; see [engineering analysis](analysys.doc) and [benchmark protocol](benchmark/README.md). CPU-only 4 threads is the provisional daily choice for the measured Qwen2.5 1.5B Q4_K_M workload, not a global default. See [agent engineering context](../context.md) and [API contract](api/openapi.yaml).
+
+### Functional boundaries
+
+```mermaid
+flowchart TD
+  GUI[Desktop UI] --> UC[Application service]
+  CLI[CLI] --> UC
+  EXT[External local client] --> API[Authenticated loopback REST / SSE]
+  API --> UC
+  UC --> POL[Governance + admission policy]
+  POL --> Q[Bounded single-flight coordinator]
+  Q --> ENG[CPU / Metal engine adapter]
+  Q --> CAL[Calibration runner]
+  CAL --> REC[Deterministic recommendation policy]
+  ENG --> TEL[Telemetry sampler]
+  REC --> TEL
+  POL --> TEL
+  TEL --> HAL[Native hardware providers]
+  HAL --> OS[Mach / IOKit / Metal / Linux proc + DRM]
+  UC --> LOG[Redacted event journal]
+  Q --> LOG
+```
+
+Keep a modular monolith and stable interfaces, not microservices. Extract application use cases from CLI/GUI into core before exposing HTTP. One owner of inference admission/cancellation and a shared single-flight queue across frontends; no competing independent CLI and daemon jobs. When API service is running, GUI/CLI submit via its authenticated transport or an equivalent shared coordinator; stand-alone CLI retains offline operation with an interprocess workspace lease that denies concurrent service ownership. Scope all state by workspace, with separate immutable hardware/model capability snapshots. Lifecycle: queued → admitted → running → completed/failed/cancelled; deny or timeout before start; no silent replay or fallback (explicit user retry).
+
+### RES-07: continuous CPU and GPU telemetry
+
+- Sample total CPU (0–100% across logical CPUs) and NativeAI engine process-tree CPU (explicit normalization and denominator), RAM estimate/free/pressure, swap delta, disk and thermal state; elapsed monotonic time and wall UTC. Use delta counters, first sample unavailable, counter reset/wrap invalidates interval. Optional per-core CPU metrics. Distinguish OS thermal status from temperature; report temperature/power only where trustworthy and available.
+- Discover every GPU separately: integrated, dedicated and external, stable per-session ID (Metal registry ID or platform device identity), vendor, memory class, backend eligibility; enumerate at start and on topology changes/manual refresh. macOS: Metal capability discovery + IOKit IOAccelerator performance statistics via native APIs, match registry identity rather than label/order, release all handles; Linux: DRM/sysfs/proc where supported. No shell parsing in production; test driver-specific adapters against sanitized fixtures. Handle no GPU, sleeping GPU, hotplug/unplug, duplicate names, unsupported driver and permission failure. Keep Intel and AMD utilization separate; never infer GPU inference from graphics/UI activity.
+- Per GPU: optional utilization with metric kind (overall vs current p-state vs engine unit), dedicated capacity, driver-reported VRAM used, GART mapped bytes, recommended working set, actual backend allocations if verified, and recovery count. Do not add GART, buffers and VRAM or shared memory to host RAM; no free-VRAM assertion from working set. Reject overflow/wrapped counters (e.g. unsigned-near-max), impossible ranges, mismatched device ID and stale data. Missing != zero; sleeping state distinct from unknown unless OS proves it. Never fabricate utilization. All values carry unit, source, timestamp, status (`valid`, `unavailable`, `stale`, `invalid`) and optional reason. Never emit raw serials or globally persistent device identifiers to API/logs.
+- Proposed sample interval 2 s active and 5 s idle; refresh topology less frequently/event-driven. Use one sampler per process/service, bounded ring buffer (e.g. 300 samples), monotonic timestamp; mark stale after 3 intervals; configurable limits. GUI/API consume snapshots, no independent heavy polling. Render CPU, process CPU, RAM, thermal and one card per GPU even if not selected; show no-GPU/unavailable states honestly. CPU and GPU metrics remain visible during inference/calibration. Log transitions, not every raw metric by default; opt-in bounded diagnostic export.
+- Admission preserves >=25% host reserve and existing conservative GPU planning reserve. Unknown critical host memory denies new inference; unknown GPU eligibility/capacity denies Metal calibration, CPU remains eligible if host checks pass. Thermal serious/critical, memory pressure escalation or device removal stops calibration; critical runtime condition cancels owned workload, never external apps. Hysteresis/recovery with three valid safe samples; no automatic restart. Device/OS firmware retain safety control. Resource estimates are not enforced quotas; actual OS containment remains a separate milestone.
+
+### ACC-07: empirical profile calibration
+
+Opt-in runner measures CPU 1,2,4,6,9 and physical/logical core-aware capped alternatives; Metal candidate layer counts 0,25%,50%,75%,100% only on verified eligible device, with CPU thread variants. Cap combinations/time and use a shortlist. Fixed prompt/token counts, warm-up, repeated trials, controlled load, cooldown and held-out verification. Track latency, generation and prompt speed, CPU/process load, peak RSS, swap delta, per-device usage, thermal, successful completion and cancellation; no energy claim without measured power. Reject unsafe/invalid trials before scoring. Recommend Eco/Balanced/Performance using transparent constraints; include evidence, reason, uncertainty, sample count, policy version, hardware/profile signature and expiry. No result or stale/mismatched model/engine/device → safe existing CPU policy and recommendation unavailable, not a guessed optimum. Apply only after owner selects profile (or explicitly opts into between-request automatic recommendations); no runtime layer migration. [Protocol and executable offline reference](benchmark/README.md).
+
+### API-07: API-first local integration
+
+The proposed OpenAPI 3.1 file is a contract, not shipped service. Explicit launch binds 127.0.0.1 only by default; no LAN/public bind, CORS or unauthenticated inference. Authenticate all operational methods using locally generated bearer credentials stored with restrictive permissions in OS credential storage / protected config; never in URLs/logs or model prompts. Enforce host/origin validation and authorization by scope (`read`, `infer`, `calibrate`, `cancel`), ownership of requests, request size, quotas, deadlines and single-flight admission; reject arbitrary engine args, model paths and commands. Expose opaque model IDs from allowlisted local catalogue. Use JSON error envelope and request ID; 401/403/409/413/422/429/503 semantics; never leak paths/stack traces. SSE progress/output uses bounded queues/backpressure with explicit terminal event and safe JSON encoding; disconnect cancels only with explicit configured ownership policy or deadline, not another user's request. Retain bounded job metadata, no prompt persistence by default. Version `/v1`, document breaking changes; external clients can submit, observe and cancel inference. OpenAI-compatible routes are deferred until separately specified and tested. No network access for model itself.
+
+### Hazard and verification register (initial)
+
+| ID | Hazard | Control | Verification |
+|---|---|---|---|
+| H-01 | Memory exhaustion / thermal overload | conservative admission, sampling, bounded cancellation | RES-07 pressure and thermal fixtures; physical stress test |
+| H-02 | GPU misidentification or unplug | per-device binding, freshness/validity, abort on removal | dual-GPU, sleep, unplug tests |
+| H-03 | Untrusted client bypass or overload | auth/scope, bounded requests, shared coordinator | API-07 negative and race tests |
+| H-04 | Stale or biased calibration recommends unsafe profile | repeated valid trials, constraints, expiry, user approval | ACC-07 failure/selection fixtures + physical repeats |
+| H-05 | Prompt injection / leakage / untrusted model | tool deny, allowlist, redacted logs, untrusted output rendering | GOV-07 injection and log tests |
+| H-06 | Lost child, locked resource, corrupted state | RAII, deadline, cancellation, atomic writes | fault injection and restart recovery |
+
+Residual risk remains open until controls and acceptance evidence are reviewed; project owner accepts residual noncritical risk, not the AI. No certification asserted. Implement in order: telemetry contracts/provider tests → calibration + recommendation policy → shared coordinator + OpenAPI/HTTP adapter → physical regression/independent review. No version release until acceptance gates pass.
