@@ -140,7 +140,7 @@ Hardware detect_hardware(const std::string& workspace, bool discover_gpus) {
     if(discover_gpus) linux_gpus(h);
 #endif
     struct statvfs disk{};
-    if (statvfs(workspace.c_str(),&disk)==0) h.disk_available=mul(disk.f_bavail,disk.f_frsize);
+    if (statvfs(workspace.c_str(),&disk)==0) {h.disk_available=mul(disk.f_bavail,disk.f_frsize);h.disk_total=mul(disk.f_blocks,disk.f_frsize);}
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
     const auto t1=cpu_ticks();
     if(t0 && t1) {

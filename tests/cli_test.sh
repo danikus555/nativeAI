@@ -5,7 +5,7 @@ TMP_REAL="$(cd "${TMPDIR:-/tmp}" && pwd -P)"
 WORK="$(mktemp -d "$TMP_REAL/nativeai-test.XXXXXX")"
 trap 'rm -rf -- "$WORK"' EXIT
 ROOT="$WORK/work space"
-"$BIN" --version | grep -Fx '0.0.2'
+"$BIN" --version | grep -Fx '0.0.3'
 "$BIN" start --workspace "$ROOT" | grep -F 'Reserve policy: 25%'
 for dir in IN/MODELS IN/PROJECTS IN/DOCUMENTS OUT WORKSPACE LOGS SETTINGS CACHE; do test -d "$ROOT/$dir"; done
 printf 'reserve_percent=40\n' > "$ROOT/SETTINGS/settings.conf"

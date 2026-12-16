@@ -4,11 +4,17 @@
 
 CLI (`src/main.cpp`) → core policy (`budget.cpp`) / workspace service (`workspace.cpp`) → OS adapter (`platform/posix.cpp`). Public interfaces are in `include/nativeai`; the optional CMake library is a native static library, not a stable ABI yet. Linux uses `/proc` and macOS uses `sysctl`/Mach memory counters. No model is executed and no daemon runs. The telemetry snapshot is diagnostic; memory limits and worker counts are planning estimates, not physical resource locks. Workspace symlink checks are preventative checks only, not a sandbox or race-resistant authorization boundary.
 
-## V0.0.2 (implemented, macOS validation pending)
+## V0.0.2 (implemented, Linux and macOS Monterey tested)
 
 The OS adapter exposes system memory counters, aggregate CPU load, physical cores where discoverable, swap used, workspace free space, and GPU discovery. A macOS-only Objective-C++ bridge reads Metal devices and NSProcessInfo thermal state through Apple frameworks; C++ policy is portable. Metal working-set recommendation and physical VRAM are kept separate. Linux DRM vendor/device IDs are reported where accessible. Missing telemetry is explicit.
 
 `pressure.cpp` is a deterministic advisory policy; `check` denies an estimated request above its memory budget. `watch` uses a three-sample recovery filter. Linux tests exercise boundary values and denial, not actual allocation. Nothing kills external processes, changes CPU power settings or runs a model. No real-time deadline or OS quota is guaranteed.
+
+## V0.0.3 (experimental, physical validation pending)
+
+The macOS AppKit/WKWebView frontend uses local HTML/CSS and JavaScript. The Objective-C++ bridge invokes the same native CLI with fixed argument arrays (no shell). A single process per window is tracked and can be stopped. No local HTTP server or web framework. GUI output is captured up to 1 MiB and reported upon exit. Access outside selected workspace is not guaranteed to be blocked at the OS level.
+
+The new model module reads bounded GGUF metadata and computes an FP16 KV + file + runtime margin estimate for llama/qwen2. A resource admission check gates the external CPU-only llama-cli adapter; it uses execv without shell interpretation. Install is explicit and source tag b5046 is a compatibility candidate. The model reader is not a full GGUF validator or sandbox. Storage threshold warnings use statvfs volume data, not RAM. Tests use synthetic metadata and /bin/echo as an argv/launch fixture; real engine and GUI need physical testing.
 
 ## Target (not implemented)
 
@@ -29,8 +35,8 @@ The controller is software, inspired by embedded feedback systems; it targets so
 
 ## Proposed next milestones
 
-1. V0.0.2 — telemetry and advisory policy implemented; physical macOS validation pending. GGUF metadata parsing deferred to V0.0.3.
+1. V0.0.2 — telemetry and advisory policy implemented; Intel macOS Monterey diagnostics and unit/CLI tests passed. GGUF metadata parsing deferred to V0.0.3.
 2. V0.0.3 — pinned inference dependency, CPU inference, cancellation, bounded context and memory admission.
 3. V0.0.4 — controller, watchdog and tests with injected telemetry, scheduler and serialized task execution.
-4. V0.0.5 — native workspace isolation, governance controls and minimal WebView desktop UI.
+4. V0.0.5 — native workspace isolation, governance controls and expanded WebView desktop UI.
 5. Later — validated GPU backends, bounded parallel DAG execution, Raspberry Pi, Windows and Android adapters.

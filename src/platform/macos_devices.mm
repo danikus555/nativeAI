@@ -24,7 +24,7 @@ void detect_macos_devices(Hardware& h, bool discover_gpus) {
             if (working) gpu.working_set_bytes=working;
             // Optional registry value, not assumed available for every driver.
             if (!shared) {
-                io_service_t service=IOServiceGetMatchingService(kIOMasterPortDefault,IORegistryEntryIDMatching([device registryID]));
+                io_service_t service=IOServiceGetMatchingService(kIOMainPortDefault,IORegistryEntryIDMatching([device registryID]));
                 if(service) {
                     CFTypeRef value=IORegistryEntryCreateCFProperty(service,CFSTR("VRAM,totalMB"),kCFAllocatorDefault,0);
                     if(value) {

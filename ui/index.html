@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>NativeAI</title>
+<style>
+:root{color-scheme:dark;--bg:#101418;--panel:#1a2127;--line:#34404a;--fg:#edf3f7;--muted:#a6b3bd;--accent:#76ddba;--warn:#ffd27b;--red:#ff9b9b}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:14px -apple-system,BlinkMacSystemFont,Arial,sans-serif;line-height:1.55}header{display:flex;align-items:center;justify-content:space-between;padding:18px 26px;border-bottom:1px solid var(--line);gap:12px}h1{font-size:23px;margin:0;font-weight:650;letter-spacing:-.4px}small,.muted{color:var(--muted)}.shell{padding:24px;max-width:1300px;margin:auto}.summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:15px 0 22px}.tile{background:var(--panel);border:1px solid var(--line);border-radius:11px;padding:14px}.tile strong{display:block;font-size:23px;margin:6px 0;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.columns{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:18px}.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px;min-width:0}h2{font-size:17px;margin:0 0 12px}.row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}button,select,textarea{font:inherit;border:1px solid var(--line);background:#222c34;color:var(--fg);border-radius:7px;padding:9px 11px}button{cursor:pointer}button:disabled,select:disabled,textarea:disabled{opacity:.42;cursor:not-allowed}button.primary{background:var(--accent);color:#08261d;border-color:var(--accent);font-weight:650}button:hover:not(:disabled){filter:brightness(1.13)}button:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:2px}select,textarea{width:100%;margin:7px 0 12px}textarea{min-height:110px;resize:vertical}pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:340px;overflow:auto;line-height:1.5;font-size:12px;background:#12191f;border:1px solid #2d3943;border-radius:8px;padding:12px;margin:10px 0 0;color:#d1dce4}#workspace{overflow-wrap:anywhere;max-width:100%;font-size:12px}#state{color:var(--accent)}.warn{color:var(--warn)!important}.critical{color:var(--red)!important}#message{min-height:24px;margin-top:8px;color:var(--warn)}.status{font-size:12px;color:var(--muted)}@media(max-width:780px){.summary{grid-template-columns:repeat(2,1fr)}.columns{grid-template-columns:1fr}}
+</style></head>
+<body><header><div><h1>NativeAI</h1><small>Local AI desktop · 0.0.3</small></div><div class="row"><button id="refresh">Refresh hardware</button><button id="folder">Workspace</button></div></header>
+<main class="shell">
+<div class="row"><div><strong>Workspace</strong> <span id="workspace" class="muted">Opening…</span></div><span id="busy" class="status">Ready</span></div>
+<section class="summary" aria-label="System resources">
+<div class="tile"><small>Memory budget</small><strong id="ram">—</strong><small>Additional RAM estimate</small></div>
+<div class="tile"><small>CPU load</small><strong id="cpu">—</strong><small id="thermal">Thermal: —</small></div>
+<div class="tile"><small>Disk available</small><strong id="disk">—</strong><small id="diskstate">Workspace volume</small></div>
+<div class="tile"><small>Resource state</small><strong id="state">—</strong><small>25% default reserve</small></div>
+</section>
+<div class="columns"><section class="panel"><div class="row"><h2>Local inference</h2><button id="scan">Refresh models</button></div>
+<label for="model">Model · IN/MODELS</label><select id="model"><option value="">No models found</option></select>
+<label for="prompt">Prompt</label><textarea id="prompt" maxlength="850" placeholder="Ask a local model…"></textarea>
+<div class="row"><button id="inspect">Check requirements</button><button id="run" class="primary">Generate</button><button id="stop" disabled>Stop</button></div>
+<div id="message" role="status"></div><pre id="result">Place a trusted GGUF model in IN/MODELS. For inference, install the CPU engine using ./setup-engine.sh.</pre></section>
+<section class="panel"><h2>Hardware diagnostics</h2><pre id="hardware">Collecting local telemetry…</pre></section></div></main>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+let working=false;
+function post(action,extra={}){if(window.webkit?.messageHandlers?.nativeai)window.webkit.messageHandlers.nativeai.postMessage({action,...extra});else $('message').textContent='Native macOS bridge unavailable.';}
+function busy(on,name=''){working=on;$('busy').textContent=on?'Running '+name+'…':'Ready';for(const id of ['refresh','folder','scan','model','prompt'])$(id).disabled=on;$('inspect').disabled=on||!$('model').value;$('run').disabled=on||!$('model').value||!$('prompt').value.trim();$('stop').disabled=!on;}
+function value(text,key){const line=text.split('\n').find(x=>x.startsWith(key+':'));return line?line.slice(key.length+1).trim():'—';}
+function status(text){$('hardware').textContent=text;$('ram').textContent=value(text,'Additional memory planning ceiling');$('cpu').textContent=value(text,'CPU load (system sample)');$('disk').textContent=value(text,'Workspace disk available');$('thermal').textContent='Thermal: '+value(text,'Thermal state');$('diskstate').textContent=value(text,'Storage state');const st=value(text,'Resource state');$('state').textContent=st;$('state').className=st==='NORMAL'?'':st==='WARNING'?'warn':'critical';$('diskstate').className=value(text,'Storage state').startsWith('NORMAL')?'':'warn';}
+window.nativeReceive=function(data){
+ if(data.type==='busy'){busy(true,data.action);$('message').textContent='';}
+ else if(data.type==='models'){const old=$('model').value;$('workspace').textContent=data.workspace;$('model').replaceChildren();const items=data.items||[];if(!items.length){const o=document.createElement('option');o.value='';o.textContent='No local GGUF models';$('model').appendChild(o);}else for(const item of items){const o=document.createElement('option');o.value=item;o.textContent=item;$('model').appendChild(o);}if(items.includes(old))$('model').value=old;busy(working);}
+ else if(data.type==='error'){$('message').textContent=data.text;busy(false);}
+ else if(data.type==='result'){if(data.action==='start'){status(data.text);if(data.exit!==0)$('message').textContent='Hardware/startup error';}else{$('result').textContent=data.text;$('message').textContent=data.exit===0?'Finished.':data.exit===2?'Resource check denied.':'Stopped or failed (exit '+data.exit+').';}busy(false);}
+};
+$('refresh').onclick=()=>post('start');$('folder').onclick=()=>post('choose');$('scan').onclick=()=>post('models');$('inspect').onclick=()=>post('inspect',{model:$('model').value});$('run').onclick=()=>post('run',{model:$('model').value,prompt:$('prompt').value});$('stop').onclick=()=>post('stop');
+$('model').onchange=$('prompt').oninput=()=>busy(working);
+busy(false);post('start');
+</script></body></html>
