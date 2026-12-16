@@ -54,7 +54,7 @@ See [architecture](docs/ARCHITECTURE.md) and [Gherkin requirements](docs/require
 
 ## Validation
 
-Linux: v0.0.2 launcher and unit/CLI tests executed in development. macOS Monterey: v0.0.1 launcher and tests passed on the first physical Intel Mac; v0.0.2 still requires physical validation. Windows, Android, GPU execution and Raspberry Pi-specific builds are future work. No safety certification is claimed.
+Linux: v0.0.2 launcher and unit/CLI tests executed in development. macOS Monterey: v0.0.1 and v0.0.2 launcher and unit/CLI tests passed on the first physical Intel Mac. Both Metal GPUs were discovered; the 8 GiB admission request was correctly denied. The follow-up IOKit deprecation fix awaits a rerun. Windows, Android, GPU execution and Raspberry Pi-specific builds are future work. No safety certification is claimed.
 
 ## Resource advisory commands (v0.0.2)
 
