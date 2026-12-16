@@ -16,7 +16,7 @@ struct Hardware {
     unsigned logical_cores{};
     std::optional<std::uint64_t> ram_total, ram_available;
     std::optional<unsigned> physical_cores;
-    std::optional<std::uint64_t> ram_free, ram_inactive, ram_wired, ram_compressed, swap_used, disk_available;
+    std::optional<std::uint64_t> ram_free, ram_inactive, ram_wired, ram_compressed, swap_used, disk_available, disk_total;
     std::optional<double> cpu_load_percent;
     std::string thermal{"unavailable"};
     std::string available_source{"unavailable"};

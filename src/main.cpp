@@ -1,5 +1,7 @@
 #include "nativeai/pressure.hpp"
 #include "nativeai/workspace.hpp"
+#include "nativeai/model.hpp"
+#include <cstdlib>
 #include <charconv>
 #include <chrono>
 #include <iomanip>
@@ -23,12 +25,14 @@ static U parse_positive(const std::string& value,U max) {
     return n;
 }
 static void help() {
-    std::cout<<"NativeAI 0.0.2\nUsage: nativeai [start|status|models|check|watch|--help|--version] [--workspace PATH]\n"
+    std::cout<<"NativeAI 0.0.3\nUsage: nativeai [start|status|models|check|watch|inspect|run|--help|--version] [--workspace PATH]\n"
     "start    Initialize workspace and show diagnostics (default)\n"
     "status   Show hardware, telemetry and estimated budget\n"
     "models   List .gguf candidate files without loading them\n"
     "check    --required-mib N: advisory admission check, exit 2 if denied\n"
-    "watch    --samples N (default 5, max 120), sample about once per second\n";
+    "watch    --samples N (default 5, max 120), sample about once per second\n"
+    "inspect  --model FILE: inspect GGUF header / estimate memory\n"
+    "run      --model FILE --prompt TEXT [--context N] [--tokens N]: run local CPU inference\n";
 }
 static void print_hardware(const nativeai::Hardware& h) {
     std::cout<<"OS: "<<h.os<<"\nArchitecture: "<<h.architecture<<"\nCPU: "<<(h.cpu.empty()?"unavailable":h.cpu)<<"\nPhysical CPU cores: ";
@@ -51,7 +55,13 @@ static void print_sample(const nativeai::Hardware& h,const nativeai::Budget& b) 
     show_bytes("Available RAM (estimate)",h.ram_available);
     std::cout<<"Available RAM source: "<<h.available_source<<'\n';
     show_bytes("Swap used",h.swap_used);
+    show_bytes("Workspace disk total",h.disk_total);
     show_bytes("Workspace disk available",h.disk_available);
+    if(h.disk_total && *h.disk_total && h.disk_available) {
+        double pct=100.0*static_cast<double>(*h.disk_available)/static_cast<double>(*h.disk_total);
+        std::cout<<"Storage state: "<<(pct<5?"CRITICAL":pct<=15?"WARNING":"NORMAL")<<" ("<<std::fixed<<std::setprecision(1)<<pct<<"% available)\n";
+        if(pct<=15) std::cout<<"Low disk space. Avoid large downloads and free unused files.\n";
+    }
     std::cout<<"CPU load (system sample): ";
     if(h.cpu_load_percent) std::cout<<std::fixed<<std::setprecision(1)<<*h.cpu_load_percent<<"%";
     else std::cout<<"unavailable";
@@ -63,10 +73,10 @@ int main(int argc,char** argv) {
         std::string cmd="start"; int i=1;
         if(i<argc && std::string(argv[i])!="--workspace") cmd=argv[i++];
         if(cmd=="--help" && i==argc){help();return 0;}
-        if(cmd=="--version" && i==argc){std::cout<<"0.0.2\n";return 0;}
-        if(cmd!="start" && cmd!="status" && cmd!="models" && cmd!="check" && cmd!="watch") throw std::runtime_error("unknown command; use --help");
+        if(cmd=="--version" && i==argc){std::cout<<"0.0.3\n";return 0;}
+        if(cmd!="start" && cmd!="status" && cmd!="models" && cmd!="check" && cmd!="watch" && cmd!="inspect" && cmd!="run") throw std::runtime_error("unknown command; use --help");
         fs::path root="NativeAI-data"; bool explicit_root=false,explicit_samples=false;
-        U samples=5; std::optional<U> required;
+        U samples=5; std::optional<U> required; std::string model,prompt; unsigned context=1024,tokens=128; bool got_context=false,got_tokens=false;
         while(i<argc) {
             std::string flag=argv[i++];
             if(i==argc) throw std::runtime_error("missing option value");
@@ -74,13 +84,44 @@ int main(int argc,char** argv) {
             if(flag=="--workspace" && !explicit_root && !value.empty()) {root=value;explicit_root=true;}
             else if(flag=="--required-mib" && cmd=="check" && !required) required=parse_positive(value,std::numeric_limits<U>::max()/1048576)*1048576;
             else if(flag=="--samples" && cmd=="watch" && !explicit_samples) {samples=parse_positive(value,120);explicit_samples=true;}
+            else if(flag=="--model" && (cmd=="inspect"||cmd=="run") && model.empty() && !value.empty()) model=value;
+            else if(flag=="--prompt" && cmd=="run" && prompt.empty() && !value.empty() && value.size()<=4000) prompt=value;
+            else if(flag=="--context" && (cmd=="run"||cmd=="inspect") && !got_context) {context=static_cast<unsigned>(parse_positive(value,8192)); got_context=true;}
+            else if(flag=="--tokens" && cmd=="run" && !got_tokens) {tokens=static_cast<unsigned>(parse_positive(value,256));got_tokens=true;}
             else throw std::runtime_error("unexpected or duplicate option");
         }
         if(cmd=="check" && !required) throw std::runtime_error("check requires --required-mib N");
         if(cmd=="models"){nativeai::list_models(root,std::cout);return 0;}
         if(cmd=="start") nativeai::initialize_workspace(root);
         unsigned reserve=nativeai::load_reserve(root);
-        std::cout<<"NativeAI 0.0.2 | diagnostics and advisory resource policy\n";
+        if(cmd=="inspect" || cmd=="run") {
+            if(model.empty()) throw std::runtime_error("--model FILE required");
+            const auto path=nativeai::model_path(root,model);
+            const auto info=nativeai::inspect_gguf(path);
+            auto estimate=nativeai::estimate_model_bytes(info,context);
+            std::cout<<"Model: "<<info.name<<"\nGGUF version: "<<info.version<<"\nArchitecture: "<<info.architecture<<"\nTensors: "<<info.tensors<<"\n";
+            if(info.file_type) std::cout<<"GGUF file type ID: "<<*info.file_type<<'\n';
+            show_bytes("File size",info.bytes);
+            show_bytes("Estimated model RAM including KV cache and headroom",estimate);
+            auto h=nativeai::detect_hardware(root.string(),false);
+            auto budget=nativeai::plan_budget(h,reserve);
+            show_bytes("Current memory planning ceiling",budget.memory_bytes);
+            const auto assessment=nativeai::assess_resources(h,budget,estimate);
+            if(!estimate||!assessment.approved) {
+                std::cout<<"Admission estimate: DENIED\n"<<(estimate?assessment.message:"Unsupported or incomplete metadata for this memory estimate.")<<'\n';
+                return 2;
+            }
+            std::cout<<"Admission estimate: PASS (advisory, not an OS quota)\n";
+            if(cmd=="inspect")return 0;
+            if(prompt.empty())throw std::runtime_error("--prompt TEXT required");
+            if(tokens>=context)throw std::runtime_error("token limit must be smaller than context");
+            if(prompt.size()+tokens+64>context)throw std::runtime_error("prompt too large for conservative byte-based context guard");
+            const char* engine=std::getenv("NATIVEAI_ENGINE");
+            if(!engine||!*engine)throw std::runtime_error("engine missing; use ./run.sh and ./setup-engine.sh");
+            std::cout<<"Starting local CPU inference (no GPU offload).\n"<<std::flush;
+            return nativeai::run_llama(fs::absolute(engine),path,info,prompt,context,tokens,budget.suggested_workers);
+        }
+        std::cout<<"NativeAI 0.0.3 | diagnostics and advisory resource policy\n";
         nativeai::PressureFilter filter;
         for(U j=0;j<(cmd=="watch"?samples:1);++j) {
             auto h=nativeai::detect_hardware(root.string(),j==0 && cmd!="check");
@@ -100,7 +141,7 @@ int main(int argc,char** argv) {
             }
             if(cmd=="watch" && j+1<samples) std::this_thread::sleep_for(std::chrono::milliseconds(800));
         }
-        std::cout<<"Inference, OS-enforced limits, GPU execution and sandbox: not implemented\nWorkspace: "<<fs::absolute(root)<<'\n';
+        std::cout<<"CPU inference available when local llama-cli is installed; OS-enforced limits, GPU execution and sandbox not implemented\nWorkspace: "<<fs::absolute(root)<<'\n';
         return 0;
     } catch(const std::exception& e){std::cerr<<"NativeAI: "<<e.what()<<'\n';return 1;}
 }
