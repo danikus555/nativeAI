@@ -1,0 +1,222 @@
+openapi: 3.1.0
+info:
+  title: NativeAI Local API
+  version: 1.0.0-design
+  description: Proposed contract only; no server shipped. Default disabled; authenticated loopback only. Single-flight admission shared with GUI and CLI.
+servers:
+  - url: http://127.0.0.1:8765/v1
+security:
+  - bearerAuth: []
+x-authorization: Every operation requires its declared scope and job ownership where applicable. Token issuance is local and out of band.
+paths:
+  /health:
+    get:
+      operationId: health
+      x-scope: read
+      responses:
+        '200': {description: Service status, content: {application/json: {schema: {type: object, required: [status], properties: {status: {type: string, enum: [ready, degraded]}}}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /models:
+    get:
+      operationId: listModels
+      x-scope: read
+      responses:
+        '200': {description: Allowlisted catalogue, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/Model'}}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /telemetry:
+    get:
+      operationId: telemetry
+      x-scope: read
+      responses:
+        '200': {description: Latest bounded snapshot, content: {application/json: {schema: {$ref: '#/components/schemas/Telemetry'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /inferences:
+    post:
+      operationId: submitInference
+      x-scope: infer
+      description: Reject unauthorized, invalid or oversized requests before parsing/launch where possible. Admission enforced again at execution. No arbitrary model paths, arguments or tools. Maximum body 64 KiB; server policy may be stricter. Return 409/429 if busy or queue full, 503 if unsafe/unavailable.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/InferenceRequest'}
+      responses:
+        '202': {$ref: '#/components/responses/Accepted'}
+        default: {$ref: '#/components/responses/Error'}
+  /calibrations:
+    post:
+      operationId: startCalibration
+      x-scope: calibrate
+      description: Explicit opt-in; bounded deadline; never automatically applies recommendation.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [model_id, confirm]
+              properties:
+                model_id: {type: string, maxLength: 128}
+                confirm: {const: true}
+                context: {type: integer, minimum: 128, maximum: 8192, default: 4096}
+                deadline_seconds: {type: integer, minimum: 60, maximum: 3600, default: 1800}
+      responses:
+        '202': {$ref: '#/components/responses/Accepted'}
+        default: {$ref: '#/components/responses/Error'}
+  /jobs/{job_id}:
+    parameters:
+      - $ref: '#/components/parameters/JobId'
+    get:
+      operationId: getJob
+      x-scope: read
+      responses:
+        '200': {description: Owned job state and optional final metrics/recommendation, content: {application/json: {schema: {$ref: '#/components/schemas/Job'}}}}
+        default: {$ref: '#/components/responses/Error'}
+    delete:
+      operationId: cancelJob
+      x-scope: cancel
+      description: Idempotent cancellation of owned job only; response does not imply cleanup already completed.
+      responses:
+        '202': {$ref: '#/components/responses/Accepted'}
+        default: {$ref: '#/components/responses/Error'}
+  /jobs/{job_id}/events:
+    parameters:
+      - $ref: '#/components/parameters/JobId'
+    get:
+      operationId: streamJob
+      x-scope: read
+      description: SSE event types progress, delta, terminal; data is JSON; terminal contains final state. Bounded queue; slow consumers disconnected explicitly. No unbounded replay; poll job for final state.
+      responses:
+        '200': {description: Event stream, content: {text/event-stream: {schema: {type: string}}}}
+        default: {$ref: '#/components/responses/Error'}
+components:
+  securitySchemes:
+    bearerAuth: {type: http, scheme: bearer}
+  parameters:
+    JobId: {name: job_id, in: path, required: true, schema: {type: string, maxLength: 128}}
+  responses:
+    Accepted:
+      description: Job accepted or cancellation requested
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Job'}
+    Error:
+      description: '401 invalid credentials; 403 scope/ownership; 404 unknown job; 409 busy/conflict; 413 too large; 422 invalid payload; 429 rate/queue limit; 503 unavailable or admission denied; sanitized 500 otherwise.'
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+  schemas:
+    Error:
+      type: object
+      required: [request_id, code, message]
+      properties:
+        request_id: {type: string}
+        code: {type: string}
+        message: {type: string}
+    Model:
+      type: object
+      required: [id, name, architecture]
+      properties:
+        id: {type: string}
+        name: {type: string}
+        architecture: {type: string}
+    InferenceRequest:
+      type: object
+      additionalProperties: false
+      required: [model_id, prompt]
+      properties:
+        model_id: {type: string, minLength: 1, maxLength: 128}
+        prompt: {type: string, minLength: 1, maxLength: 32768}
+        context: {type: integer, minimum: 128, maximum: 8192, default: 4096}
+        max_output_tokens: {type: integer, minimum: 1, maximum: 2048, default: 256}
+        profile: {type: string, enum: [eco, balanced, performance, manual], default: balanced}
+        backend: {type: string, enum: [cpu, metal], default: cpu}
+        threads: {type: integer, minimum: 1, maximum: 256}
+        gpu_layers: {type: integer, minimum: 0, maximum: 256}
+        seed: {type: integer, minimum: 0, maximum: 4294967295}
+        deadline_seconds: {type: integer, minimum: 1, maximum: 600, default: 120}
+      description: Manual overrides require manual profile; server validates context, real hardware limits, backend/layers and admitted resources together. No silent fallback.
+    Metric:
+      type: object
+      required: [value, unit, source, status, sampled_at]
+      properties:
+        value: {type: [number, 'null']}
+        unit: {type: string, enum: [percent, bytes, count, celsius, watts]}
+        source: {type: string}
+        status: {type: string, enum: [valid, unavailable, stale, invalid]}
+        sampled_at: {type: string, format: date-time}
+        reason: {type: string}
+      description: Non-valid metrics carry null; valid zero is zero. Utilization metrics have explicit semantics.
+    GPU:
+      type: object
+      required: [id, name, memory_kind, utilization, vram_used, gart_mapped, working_set]
+      properties:
+        id: {type: string, description: Per-session opaque device ID}
+        name: {type: string}
+        memory_kind: {enum: [shared, dedicated, unknown]}
+        utilization: {$ref: '#/components/schemas/Metric'}
+        utilization_kind: {enum: [overall, current_pstate, unknown]}
+        vram_used: {$ref: '#/components/schemas/Metric'}
+        dedicated_capacity: {$ref: '#/components/schemas/Metric'}
+        gart_mapped: {$ref: '#/components/schemas/Metric'}
+        working_set: {$ref: '#/components/schemas/Metric'}
+        engine_allocated: {$ref: '#/components/schemas/Metric'}
+        recovery_count: {$ref: '#/components/schemas/Metric'}
+    Telemetry:
+      type: object
+      required: [sampled_at, cpu_system, cpu_engine, ram_available, thermal, resource_state, gpus]
+      properties:
+        sampled_at: {type: string, format: date-time}
+        cpu_system: {$ref: '#/components/schemas/Metric'}
+        cpu_engine: {$ref: '#/components/schemas/Metric'}
+        ram_available: {$ref: '#/components/schemas/Metric'}
+        ram_budget: {$ref: '#/components/schemas/Metric'}
+        swap_used: {$ref: '#/components/schemas/Metric'}
+        disk_available: {$ref: '#/components/schemas/Metric'}
+        thermal: {enum: [nominal, fair, serious, critical, unavailable]}
+        resource_state: {enum: [normal, warning, critical, unknown]}
+        gpus: {type: array, items: {$ref: '#/components/schemas/GPU'}}
+    Job:
+      type: object
+      required: [job_id, request_id, state, kind]
+      properties:
+        job_id: {type: string}
+        request_id: {type: string}
+        kind: {enum: [inference, calibration]}
+        state: {enum: [queued, admitted, running, completed, failed, cancelled]}
+        requested_backend: {enum: [cpu, metal]}
+        actual_backend: {enum: [cpu, metal, unavailable]}
+        requested_gpu_layers: {type: integer, minimum: 0}
+        actual_gpu_layers: {type: [integer, 'null'], minimum: 0}
+        actual_device_id: {type: [string, 'null']}
+        generation_tok_s: {type: [number, 'null'], minimum: 0}
+        prompt_tok_s: {type: [number, 'null'], minimum: 0}
+        recommendation: {$ref: '#/components/schemas/Recommendation'}
+        error: {$ref: '#/components/schemas/Error'}
+    Recommendation:
+      type: object
+      required: [status, policy_version, signature, reason, profiles]
+      properties:
+        status: {enum: [available, unavailable]}
+        policy_version: {type: string}
+        signature: {type: string}
+        expires_at: {type: string, format: date-time}
+        reason: {type: string}
+        profiles:
+          type: object
+          additionalProperties: false
+          properties:
+            eco: {$ref: '#/components/schemas/Profile'}
+            balanced: {$ref: '#/components/schemas/Profile'}
+            performance: {$ref: '#/components/schemas/Profile'}
+    Profile:
+      type: object
+      required: [backend, threads, gpu_layers, generation_tok_s, repeats, reason]
+      properties:
+        backend: {enum: [cpu, metal]}
+        threads: {type: integer, minimum: 1}
+        gpu_layers: {type: integer, minimum: 0}
+        generation_tok_s: {type: number, minimum: 0}
+        repeats: {type: integer, minimum: 3}
+        reason: {type: string}

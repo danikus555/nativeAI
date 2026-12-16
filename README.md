@@ -1,6 +1,6 @@
 # NativeAI
 
-Hardware-adaptive local AI runtime. Version **0.0.6 — experimental Metal backend, GPU admission and clean answer formatting**. v0.0.5 was physically exercised on an Intel Mac; v0.0.6 requires macOS validation.
+Hardware-adaptive local AI runtime. Version **0.0.6 — experimental Metal backend, GPU admission and clean answer formatting**. v0.0.5 and v0.0.6 were physically exercised on the reference Intel Mac; Metal remains experimental.
 
 ## Start on macOS or Linux
 
@@ -52,11 +52,11 @@ NativeAI-data/
 - Planned parallelism: task dependency DAG, bounded worker pool and model-engine batching, subject to resource admission. No blind concurrent requests or duplicate model weights by default.
 - Planned governance: default-deny network/tools, workspace isolation, independently enforced policies and fail-closed privileged actions.
 
-See [architecture](docs/ARCHITECTURE.md) and [Gherkin requirements](docs/requirements/README.md). Gherkin scenarios are specifications, not implemented tests; `./run.sh --test` runs the actual prototype tests.
+See [architecture](docs/ARCHITECTURE.md), [AI engineering context](context.md), [Gherkin requirements](docs/requirements/README.md), [proposed local API](docs/api/openapi.yaml), and [calibration protocol](docs/benchmark/README.md). The v0.0.7 design and offline selector are not integrated runtime features. Gherkin scenarios are specifications, not implemented tests; `./run.sh --test` runs the actual prototype tests.
 
 ## Validation
 
-Linux: v0.0.4 launcher, budget, GGUF metadata, UTF-8 streaming, subprocess adapter and CLI tests executed in development; JavaScript syntax checked. macOS Monterey: v0.0.1/v0.0.2 tests and v0.0.3 GUI, llama.cpp build and real CPU inference passed on the first physical Intel Mac. One measured v0.0.3 decode rate was 23.39 tok/s (see reference platform). v0.0.4 GUI displayed a real CPU result at 23.13 tok/s on the reference Mac. v0.0.5 macOS GUI and seven CPU runs were physically validated by the user. v0.0.6 Metal build and execution are not yet physically validated. Windows, Android and Raspberry Pi-specific builds are future work. No safety certification is claimed.
+Linux: v0.0.4 launcher, budget, GGUF metadata, UTF-8 streaming, subprocess adapter and CLI tests executed in development; JavaScript syntax checked. macOS Monterey: v0.0.1/v0.0.2 tests and v0.0.3 GUI, llama.cpp build and real CPU inference passed on the first physical Intel Mac. One measured v0.0.3 decode rate was 23.39 tok/s (see reference platform). v0.0.4 GUI displayed a real CPU result at 23.13 tok/s on the reference Mac. v0.0.5 macOS GUI and seven CPU runs were physically validated by the user. v0.0.6 Metal build and execution were physically exercised by the operator on the reference Intel Mac; CPU was faster on the measured 1.5B model. See [engineering analysis](docs/analysys.doc). Windows, Android and Raspberry Pi-specific builds are future work. No safety certification is claimed.
 
 ## Resource advisory commands (v0.0.2)
 
