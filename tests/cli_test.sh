@@ -5,7 +5,7 @@ TMP_REAL="$(cd "${TMPDIR:-/tmp}" && pwd -P)"
 WORK="$(mktemp -d "$TMP_REAL/nativeai-test.XXXXXX")"
 trap 'rm -rf -- "$WORK"' EXIT
 ROOT="$WORK/work space"
-"$BIN" --version | grep -Fx '0.0.5'
+"$BIN" --version | grep -Fx '0.0.6'
 "$BIN" start --workspace "$ROOT" | grep -F 'Reserve policy: 25%'
 for dir in IN/MODELS IN/PROJECTS IN/DOCUMENTS OUT WORKSPACE LOGS LOGS/ACTIVITY LOGS/ERROR SETTINGS CACHE; do test -d "$ROOT/$dir"; done
 printf 'reserve_percent=40\n' > "$ROOT/SETTINGS/settings.conf"
@@ -35,6 +35,8 @@ if "$BIN" start --workspace "$WORK/alias"; then echo 'Symlink workspace accepted
 if "$BIN" unexpected; then echo 'Invalid command accepted' >&2; exit 1; fi
 if "$BIN" run --threads 1025 --workspace "$ROOT"; then echo 'Unbounded thread argument accepted' >&2; exit 1; fi
 if "$BIN" run --tokens 2049 --workspace "$ROOT"; then echo 'Unbounded token argument accepted' >&2; exit 1; fi
+if "$BIN" run --gpu-layers 258 --workspace "$ROOT"; then echo 'Unbounded GPU layers accepted' >&2; exit 1; fi
+if "$BIN" run --seed 4294967295 --workspace "$ROOT"; then echo 'Invalid fixed seed accepted' >&2; exit 1; fi
 grep -q '"event":"WORKSPACE_STARTED"' "$ROOT"/LOGS/ACTIVITY/*/*/*.log
 grep -q '"event":"COMMAND_FAILED"' "$ROOT"/LOGS/ERROR/*/*/*.log
 printf 'CLI tests: PASS\n'

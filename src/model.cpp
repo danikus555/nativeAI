@@ -101,12 +101,14 @@ std::optional<U> estimate_model_bytes(const ModelInfo& m,unsigned context) {
     if(m.bytes>std::numeric_limits<U>::max()-cache-margin)return {};
     return m.bytes+cache+margin;
 }
-int run_llama(const fs::path& engine,const fs::path& model,const ModelInfo& info,const std::string& prompt,unsigned context,unsigned tokens,unsigned threads) {
+int run_llama(const fs::path& engine,const fs::path& model,const ModelInfo& info,const std::string& prompt,unsigned context,unsigned tokens,unsigned threads,unsigned gpu_layers,std::optional<unsigned> seed) {
     if(!fs::is_regular_file(engine)||access(engine.c_str(),X_OK)!=0)throw std::runtime_error("llama-cli missing; run ./setup-engine.sh first");
     if(!threads)throw std::runtime_error("no CPU workers available");
+    if(gpu_layers && (!info.blocks || gpu_layers>*info.blocks+1 || *info.blocks>256))throw std::runtime_error("invalid GPU layer count");
     std::string formatted=prompt;
     if(info.architecture=="qwen2")formatted="<|im_start|>user\n"+prompt+"<|im_end|>\n<|im_start|>assistant\n";
-    std::vector<std::string> args={engine.string(),"-m",model.string(),"-p",formatted,"-n",std::to_string(tokens),"-c",std::to_string(context),"-t",std::to_string(threads),"-ngl","0","-b","128","--no-display-prompt","--no-conversation"};
+    std::vector<std::string> args={engine.string(),"-m",model.string(),"-p",formatted,"-n",std::to_string(tokens),"-c",std::to_string(context),"-t",std::to_string(threads),"-ngl",std::to_string(gpu_layers),"-b","128","--no-display-prompt","--no-conversation"};
+    if(seed){args.push_back("--seed");args.push_back(std::to_string(*seed));}
     std::vector<char*> raw;for(auto& x:args)raw.push_back(x.data());raw.push_back(nullptr);
     // Replace current process; never pass model/prompt to a shell.
     execv(engine.c_str(),raw.data());

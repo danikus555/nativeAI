@@ -1,6 +1,6 @@
 # NativeAI
 
-Hardware-adaptive local AI runtime. Version **0.0.5 — structured activity/error logs, daily GZIP rotation and clean GUI answers**. v0.0.4 was physically exercised on an Intel Mac; this update awaits a macOS rerun.
+Hardware-adaptive local AI runtime. Version **0.0.6 — experimental Metal backend, GPU admission and clean answer formatting**. v0.0.5 was physically exercised on an Intel Mac; v0.0.6 requires macOS validation.
 
 ## Start on macOS or Linux
 
@@ -56,7 +56,7 @@ See [architecture](docs/ARCHITECTURE.md) and [Gherkin requirements](docs/require
 
 ## Validation
 
-Linux: v0.0.4 launcher, budget, GGUF metadata, UTF-8 streaming, subprocess adapter and CLI tests executed in development; JavaScript syntax checked. macOS Monterey: v0.0.1/v0.0.2 tests and v0.0.3 GUI, llama.cpp build and real CPU inference passed on the first physical Intel Mac. One measured v0.0.3 decode rate was 23.39 tok/s (see reference platform). v0.0.4 GUI displayed a real CPU result at 23.13 tok/s on the reference Mac. v0.0.5 macOS GUI remains to be validated. Windows, Android, GPU execution and Raspberry Pi-specific builds are future work. No safety certification is claimed.
+Linux: v0.0.4 launcher, budget, GGUF metadata, UTF-8 streaming, subprocess adapter and CLI tests executed in development; JavaScript syntax checked. macOS Monterey: v0.0.1/v0.0.2 tests and v0.0.3 GUI, llama.cpp build and real CPU inference passed on the first physical Intel Mac. One measured v0.0.3 decode rate was 23.39 tok/s (see reference platform). v0.0.4 GUI displayed a real CPU result at 23.13 tok/s on the reference Mac. v0.0.5 macOS GUI and seven CPU runs were physically validated by the user. v0.0.6 Metal build and execution are not yet physically validated. Windows, Android and Raspberry Pi-specific builds are future work. No safety certification is claimed.
 
 ## Resource advisory commands (v0.0.2)
 
@@ -64,7 +64,7 @@ Linux: v0.0.4 launcher, budget, GGUF metadata, UTF-8 streaming, subprocess adapt
 `check --required-mib N` compares a caller-supplied memory estimate with the planning ceiling; exits 0 for an advisory pass, 2 for denial or unknown memory, 1 for invalid arguments/configuration. It never allocates the requested memory and does not execute a task.
 `watch --samples N` samples up to 120 times (default 5), with approximately one second between observations; stop with Ctrl-C. Escalation is immediate and recovery requires three consecutive lower-severity samples. Counters and resource states are printed to the terminal; no background process or persistent log is created.
 
-Default advisory thresholds: CRITICAL when no RAM budget remains, requested memory exceeds it, or thermal state is critical; WARNING when remaining budget is at most 10% of physical RAM or thermal state is serious. UNKNOWN is fail-closed for memory checks. Warnings advise closing unused apps; NativeAI never terminates other apps. CPU load, swap used and available disk are diagnostic only. Thermal state is not a temperature, and Linux host counters may not represent cgroup limits. No GPU compute, live memory reservation or system-level enforcement is implemented. Storage capacity/available is reported for the workspace file system; 5% and 15% warning thresholds are advisory.
+Default advisory thresholds: CRITICAL when no RAM budget remains, requested memory exceeds it, or thermal state is critical; WARNING when remaining budget is at most 10% of physical RAM or thermal state is serious. UNKNOWN is fail-closed for memory checks. Warnings advise closing unused apps; NativeAI never terminates other apps. CPU load, swap used and available disk are diagnostic only. Thermal state is not a temperature, and Linux host counters may not represent cgroup limits. No live memory reservation or system-level enforcement is implemented. Experimental Metal admission is described in v0.0.6 below. Storage capacity/available is reported for the workspace file system; 5% and 15% warning thresholds are advisory.
 
 ## Desktop GUI — macOS Monterey
 
@@ -96,7 +96,7 @@ This builds and opens an AppKit window hosting local HTML/CSS/Vanilla JS via WKW
    ./run.sh run --model qwen2.5-1.5b-instruct-q4_k_m.gguf --prompt "Explain what a CPU does."
    ```
 
-The parser bounds header reads and supports little-endian v2/v3 GGUF metadata. The conservative estimate is limited to llama/qwen2 decoder architectures: file bytes + FP16 KV estimate + 25% of file bytes + 1 GiB margin. Unknown architecture/incomplete metadata or insufficient estimated memory denies execution. The estimator is heuristic and not a hard memory cap; full tensor validation remains the external engine's responsibility. Defaults: 1024 context, 128 generated tokens; CLI allows up to 8192 context / 2048 tokens, subject to conservative prompt-byte guard and admission. No GPU offload, automatic model downloads, persistent model process, arbitrary tools, or persistent chat history. No OS-level filesystem/network sandbox yet; use only trusted local model files and engine.
+The parser bounds header reads and supports little-endian v2/v3 GGUF metadata. The conservative estimate is limited to llama/qwen2 decoder architectures: file bytes + FP16 KV estimate + 25% of file bytes + 1 GiB margin. Unknown architecture/incomplete metadata or insufficient estimated memory denies execution. The estimator is heuristic and not a hard memory cap; full tensor validation remains the external engine's responsibility. Defaults: 1024 context, 128 generated tokens; CLI allows up to 8192 context / 2048 tokens, subject to conservative prompt-byte guard and admission. No GPU offload in v0.0.3–v0.0.5; experimental Metal is described below. No automatic model downloads, persistent model process, arbitrary tools, or persistent chat history. No OS-level filesystem/network sandbox yet; use only trusted local model files and engine.
 
 ## v0.0.4 update
 
@@ -109,7 +109,7 @@ Existing engine/model files in .deps and workspace are reused; no engine rebuild
 - Optional Save answer and Save log through a native file picker both defaulting to OUT in v0.0.5; no automatic persistent prompt/output logging.
 - CLI `telemetry`, `set-reserve --percent N`, and `run --threads N --context N --tokens N`.
 
-Persistent model loading, conversation history, automatic thread benchmarking, GPU inference, watchdog-based enforcement and general OS isolation are not implemented. Every prompt still starts a fresh CPU engine. Live telemetry is observation, not guaranteed closed-loop real-time control.
+Persistent model loading, conversation history, automatic thread benchmarking, watchdog-based enforcement and general OS isolation are not implemented. Every prompt still starts a fresh engine. Experimental Metal is new in v0.0.6. Live telemetry is observation, not guaranteed closed-loop real-time control.
 
 
 ## v0.0.5 — operational logging
@@ -137,3 +137,30 @@ Only days with recorded events get files; ERROR does not get a daily file until 
 GUI answer streaming filters known end markers, including chunk boundaries; the same cleaned answer is saved. CLI inference still execs the engine directly, so CLI terminal output and completion are not postprocessed; completed inference metrics are recorded by the GUI. Errors before a workspace is resolved are reported to stderr only. No OS sandbox, cryptographic logging, or hard real-time guarantees are claimed.
 
 Tests cover concurrent writers, day/month/year rollover, restart catch-up, gzip integrity, no overwrite, symlink skipping and split marker removal. 
+
+
+## v0.0.6 — experimental Metal on macOS
+
+Existing CPU operation remains the default. The separate Metal engine is built explicitly:
+
+```bash
+./setup-engine.sh --metal
+./run.sh gui
+```
+
+The pinned b5046 source uses the system default Metal device upstream. NativeAI applies a small checked device-selection patch in a separate Git worktree (.deps/llama-metal), leaving .deps/llama.cpp and its CPU executable unchanged. It selects a dedicated eligible Metal device using registry ID, not the integrated GPU. No driver installation or system configuration changes. NativeAI uses an embedded Metal shader source build and disables BF16 as a compatibility experiment. Monterey, Radeon and actual supported operations are not confirmed until the physical run succeeds; a Metal build alone does not establish support. A model can still run some operators on CPU.
+
+Start with CPU baseline, then select Metal with seven GPU layers. Run Check requirements before Generate. Set seed 42 for reproducible comparisons, keeping the prompt, context, output limit and thread count constant. For Qwen2.5 with 28 blocks, try 7, 14, 21 and 29 layers only after the previous run succeeds. The engine includes the output layer in its full offload count. Technical logs must show selected device and actual offloaded layers; this is placement evidence, not proof every operator executes on GPU. Watch macOS thermal state and memory pressure. If Metal fails, select CPU and retry manually. No automatic replay of a partially generated answer.
+
+CLI example:
+
+```bash
+./run.sh inspect --model qwen2.5-1.5b-instruct-q4_k_m.gguf --context 2048 --gpu-layers 7
+./run.sh run --model qwen2.5-1.5b-instruct-q4_k_m.gguf --prompt "Explain how a CPU works." --context 2048 --tokens 256 --threads 9 --gpu-layers 7 --seed 42
+```
+
+GPU admission uses 75% of the smaller available reported capacity and recommended working set (if both available), or the working set alone. It conservatively requires the *full* model estimate to fit even for partial offload, and still checks CPU RAM; shared/integrated devices are not selected. This is a fixed planning margin, not free VRAM, not an OS quota, and not dynamic thermal control. Unknown device or budget, missing Metal executable, or serious/critical thermal state denies Metal admission. GPU telemetry is not yet a live utilization measurement. Adaptive runtime control and robust stop-reason reporting remain future work.
+
+The GUI formats a small safe Markdown subset using text nodes (no generated HTML, links, scripts or external libraries); raw answer saving is unchanged. Token-limit detection is explicitly heuristic from engine eval counters. GPU placement count is extracted from backend diagnostics when available.
+
+Reference v0.0.5 measured on Intel i7-9750H, macOS Monterey: six CPU-only short tests mean generation 22.27 tok/s; one context-4096 long run 20.67 tok/s, 95.05 s, 9 threads, thermal nominal to fair after roughly 50 s. Different prompts/seeds, not a standardized benchmark.

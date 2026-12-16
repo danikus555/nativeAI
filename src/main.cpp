@@ -2,6 +2,8 @@
 #include "nativeai/workspace.hpp"
 #include "nativeai/model.hpp"
 #include "nativeai/logger.hpp"
+#include "nativeai/gpu_plan.hpp"
+#include <unistd.h>
 #include <cstdlib>
 #include <charconv>
 #include <chrono>
@@ -26,14 +28,14 @@ static U parse_positive(const std::string& value,U max) {
     return n;
 }
 static void help() {
-    std::cout<<"NativeAI 0.0.5\nUsage: nativeai [start|status|telemetry|models|check|watch|inspect|run|set-reserve|--help|--version] [--workspace PATH]\n"
+    std::cout<<"NativeAI 0.0.6\nUsage: nativeai [start|status|telemetry|models|check|watch|inspect|run|set-reserve|--help|--version] [--workspace PATH]\n"
     "start    Initialize workspace and show diagnostics (default)\n"
     "status   Show hardware, telemetry and estimated budget\n"
     "models   List .gguf candidate files without loading them\n"
     "check    --required-mib N: advisory admission check, exit 2 if denied\n"
     "watch    --samples N (default 5, max 120), sample about once per second\n"
     "inspect  --model FILE: inspect GGUF header / estimate memory\n"
-    "run      --model FILE --prompt TEXT [--context N] [--tokens N] [--threads N]: run local CPU inference\n"
+    "run      --model FILE --prompt TEXT [--context N] [--tokens N] [--threads N]: run local inference [--gpu-layers N] [--seed N]; 0 = CPU\n"
     "telemetry   Sample counters without GPU rediscovery\n"
     "set-reserve --percent N: save memory reserve (25..90)\n";
 }
@@ -83,10 +85,10 @@ int main(int argc,char** argv) {
         std::string cmd="start"; int i=1;
         if(i<argc && std::string(argv[i])!="--workspace") cmd=argv[i++];
         if(cmd=="--help" && i==argc){help();return 0;}
-        if(cmd=="--version" && i==argc){std::cout<<"0.0.5\n";return 0;}
+        if(cmd=="--version" && i==argc){std::cout<<"0.0.6\n";return 0;}
         if(cmd!="start" && cmd!="status" && cmd!="models" && cmd!="check" && cmd!="watch" && cmd!="inspect" && cmd!="run" && cmd!="telemetry" && cmd!="set-reserve") throw std::runtime_error("unknown command; use --help");
         bool explicit_root=false,explicit_samples=false;
-        U samples=5; std::optional<U> required; std::string model,prompt; unsigned context=1024,tokens=128; bool got_context=false,got_tokens=false; std::optional<unsigned> threads,percent;
+        U samples=5; std::optional<U> required; std::string model,prompt; unsigned context=1024,tokens=128; bool got_context=false,got_tokens=false; std::optional<unsigned> threads,percent,gpu_layers,seed;
         while(i<argc) {
             std::string flag=argv[i++];
             if(i==argc) throw std::runtime_error("missing option value");
@@ -98,6 +100,8 @@ int main(int argc,char** argv) {
             else if(flag=="--prompt" && cmd=="run" && prompt.empty() && !value.empty() && value.size()<=4000) prompt=value;
             else if(flag=="--context" && (cmd=="run"||cmd=="inspect") && !got_context) {context=static_cast<unsigned>(parse_positive(value,8192)); got_context=true;}
             else if(flag=="--tokens" && cmd=="run" && !got_tokens) {tokens=static_cast<unsigned>(parse_positive(value,2048));got_tokens=true;}
+            else if(flag=="--gpu-layers" && (cmd=="run"||cmd=="inspect") && !gpu_layers)gpu_layers=value=="0"?0:static_cast<unsigned>(parse_positive(value,257));
+            else if(flag=="--seed" && cmd=="run" && !seed)seed=value=="0"?0:static_cast<unsigned>(parse_positive(value,4294967294ULL));
             else if(flag=="--threads" && cmd=="run" && !threads)threads=static_cast<unsigned>(parse_positive(value,1024));
             else if(flag=="--percent" && cmd=="set-reserve" && !percent)percent=static_cast<unsigned>(parse_positive(value,90));
             else throw std::runtime_error("unexpected or duplicate option");
@@ -123,7 +127,9 @@ int main(int argc,char** argv) {
             if(info.file_type) out<<"GGUF file type ID: "<<*info.file_type<<'\n';
             show_bytes("File size",info.bytes,out);
             show_bytes("Estimated model RAM including KV cache and headroom",estimate,out);
-            auto h=nativeai::detect_hardware(root.string(),false);
+            const unsigned layers=gpu_layers.value_or(0);
+            if(layers && (!info.blocks||*info.blocks>256||layers>*info.blocks+1))throw std::runtime_error("GPU layers exceed model block count plus output layer");
+            auto h=nativeai::detect_hardware(root.string(),layers>0);
             auto budget=nativeai::plan_budget(h,reserve);
             show_bytes("Current memory planning ceiling",budget.memory_bytes,out);
             const auto assessment=nativeai::assess_resources(h,budget,estimate);
@@ -132,27 +138,46 @@ int main(int argc,char** argv) {
                 record(L::activity,"ADMISSION_DENIED",{{"command",cmd}});
                 return 2;
             }
+            const char* engine=std::getenv(layers?"NATIVEAI_METAL_ENGINE":"NATIVEAI_ENGINE");
+            if(layers) {
+                const auto metal=nativeai::plan_metal(h);
+                out<<"Requested GPU layers: "<<layers<<"\n";
+                if(metal.device)out<<"Selected Metal GPU: "<<metal.device->name<<"\n";
+                show_bytes("Metal planning ceiling (25% reserve; not free VRAM)",metal.device?std::optional<U>(metal.budget):std::nullopt,out);
+                if(!metal.device||!estimate||*estimate>metal.budget||!engine||!*engine||!fs::is_regular_file(engine)||access(engine,X_OK)!=0||h.thermal=="serious"||h.thermal=="critical"){
+                    out<<"Admission estimate: DENIED\nMetal unavailable, conservative GPU budget exceeded or thermal state unsafe. Build with ./setup-engine.sh --metal or choose CPU.\n";
+                    record(L::activity,"ADMISSION_DENIED",{{"command",cmd},{"backend","metal"}});
+                    return 2;
+                }
+                if(cmd=="run" && setenv("NATIVEAI_METAL_REGISTRY_ID",std::to_string(*metal.device->metal_registry_id).c_str(),1)!=0)throw std::runtime_error("cannot set Metal device selector");
+            }
             out<<"Admission estimate: PASS (advisory, not an OS quota)\n";
             record(L::activity,"ADMISSION_APPROVED",{{"command",cmd},{"estimated_bytes",std::to_string(*estimate)},{"context",std::to_string(context)}});
             if(cmd=="inspect")return 0;
             if(prompt.empty())throw std::runtime_error("--prompt TEXT required");
             if(tokens>=context)throw std::runtime_error("token limit must be smaller than context");
             if(prompt.size()+tokens+64>context)throw std::runtime_error("prompt too large for conservative byte-based context guard");
-            const char* engine=std::getenv("NATIVEAI_ENGINE");
             if(!engine||!*engine)throw std::runtime_error("engine missing; use ./run.sh and ./setup-engine.sh");
             unsigned selected=threads.value_or(budget.suggested_workers);
             if(!selected || selected>budget.suggested_workers)throw std::runtime_error("requested threads exceed current resource policy");
-            out<<"Starting local CPU inference (no GPU offload), threads: "<<selected<<"\n"<<std::flush;
-            record(L::activity,"INFERENCE_REQUESTED",{{"threads",std::to_string(selected)},{"context",std::to_string(context)},{"max_output_tokens",std::to_string(tokens)}});
-            return nativeai::run_llama(fs::absolute(engine),path,info,prompt,context,tokens,selected);
+            out<<"Starting local "<<(layers?"experimental Metal inference":"CPU inference (no GPU offload)")<<", threads: "<<selected<<", requested GPU layers: "<<layers<<"\n"<<std::flush;
+            record(L::activity,"INFERENCE_REQUESTED",{{"threads",std::to_string(selected)},{"context",std::to_string(context)},{"max_output_tokens",std::to_string(tokens)},{"gpu_layers",std::to_string(layers)},{"backend",layers?"metal":"cpu"},{"seed",seed?std::to_string(*seed):"random"}});
+            return nativeai::run_llama(fs::absolute(engine),path,info,prompt,context,tokens,selected,layers,seed);
         }
-        std::cout<<"NativeAI 0.0.5 | diagnostics and advisory resource policy\n";
+        std::cout<<"NativeAI 0.0.6 | diagnostics and advisory resource policy\n";
         nativeai::PressureFilter filter;
         for(U j=0;j<(cmd=="watch"?samples:1);++j) {
             auto h=nativeai::detect_hardware(root.string(),j==0 && cmd!="check" && cmd!="telemetry");
             auto b=nativeai::plan_budget(h,reserve);
             auto result=nativeai::assess_resources(h,b,required);
-            if(j==0 && cmd!="check" && cmd!="telemetry") print_hardware(h);
+            if(j==0 && cmd!="check" && cmd!="telemetry") {
+                print_hardware(h);
+                auto metal=nativeai::plan_metal(h);
+                const char* engine=std::getenv("NATIVEAI_METAL_ENGINE");
+                std::cout<<"Metal engine: "<<(engine&&*engine&&fs::is_regular_file(engine)&&access(engine,X_OK)==0?"installed (not runtime validated)":"not installed")<<'\n';
+                std::cout<<"Metal candidate: "<<(metal.device?metal.device->name:"no eligible dedicated device")<<'\n';
+                show_bytes("Metal planning ceiling (not free VRAM)",metal.device?std::optional<U>(metal.budget):std::nullopt);
+            }
             if(cmd=="watch") std::cout<<"\nSample "<<j+1<<"/"<<samples<<'\n';
             print_sample(h,b);
             const auto stable=filter.update(result.pressure);
@@ -171,7 +196,7 @@ int main(int argc,char** argv) {
             }
             if(cmd=="watch" && j+1<samples) std::this_thread::sleep_for(std::chrono::milliseconds(800));
         }
-        std::cout<<"CPU inference available when local llama-cli is installed; OS-enforced limits, GPU execution and sandbox not implemented\nWorkspace: "<<fs::absolute(root)<<'\n';
+        std::cout<<"CPU inference available when local llama-cli is installed; experimental Metal optional; OS-enforced limits and sandbox not implemented\nWorkspace: "<<fs::absolute(root)<<'\n';
         return 0;
     } catch(const std::exception& e){record(L::error,"COMMAND_FAILED");std::cerr<<"NativeAI: "<<e.what()<<'\n';return 1;}
 }

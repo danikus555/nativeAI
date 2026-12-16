@@ -10,6 +10,7 @@ struct Gpu {
     std::optional<std::uint64_t> dedicated_bytes;
     std::optional<std::uint64_t> driver_memory_bytes;
     std::optional<std::uint64_t> working_set_bytes;
+    std::optional<std::uint64_t> metal_registry_id;
 };
 struct Hardware {
     std::string os, architecture, cpu;

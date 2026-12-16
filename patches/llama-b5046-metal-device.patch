@@ -1,0 +1,27 @@
+diff --git a/ggml/src/ggml-metal/ggml-metal.m b/ggml/src/ggml-metal/ggml-metal.m
+--- a/ggml/src/ggml-metal/ggml-metal.m
++++ b/ggml/src/ggml-metal/ggml-metal.m
+@@ -72,6 +72,22 @@
+     assert(ctx != NULL);
+ 
+     if (ctx->mtl_device == nil) {
+-        ctx->mtl_device = MTLCreateSystemDefaultDevice();
++        const char * requested = getenv("NATIVEAI_METAL_REGISTRY_ID");
++        if (requested && *requested) {
++            NSArray * devices = MTLCopyAllDevices();
++            for (id<MTLDevice> candidate in devices) {
++                NSString * ident = [NSString stringWithFormat:@"%llu", (unsigned long long)[candidate registryID]];
++                if (strcmp(requested, [ident UTF8String]) == 0) {
++                    ctx->mtl_device = [candidate retain];
++                    break;
++                }
++            }
++            [devices release];
++            if (ctx->mtl_device == nil) {
++                GGML_LOG_ERROR("%s: requested Metal device unavailable\n", __func__);
++            }
++        } else {
++            ctx->mtl_device = MTLCreateSystemDefaultDevice();
++        }
+     }
+ 
