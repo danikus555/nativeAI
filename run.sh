@@ -35,11 +35,13 @@ if [[ "${1:-}" == --test ]]; then
   "$ROOT/build/model_test"
   "$COMPILER" "${flags[@]}" "$ROOT/tests/utf8_test.cpp" -o "$ROOT/build/utf8_test"
   "$ROOT/build/utf8_test"
+  "$COMPILER" "${flags[@]}" "$ROOT/tests/logger_test.cpp" "$ROOT/src/logger.cpp" -lz -o "$ROOT/build/logger_test"
+  "$ROOT/build/logger_test"
 fi
 # No dependency downloads; compile with the local toolchain. Publish only a successful build.
 TMP="$(mktemp "$ROOT/build/nativeai.XXXXXX")"
 trap 'rm -f -- "$TMP"' EXIT
-"$COMPILER" "${flags[@]}" "$ROOT/src/main.cpp" "$ROOT/src/model.cpp" "$ROOT/src/budget.cpp" "$ROOT/src/workspace.cpp" "$ROOT/src/platform/posix.cpp" "$ROOT/src/pressure.cpp" "${platform_sources[@]}" "${platform_flags[@]}" -o "$TMP"
+"$COMPILER" "${flags[@]}" "$ROOT/src/main.cpp" "$ROOT/src/logger.cpp" "$ROOT/src/model.cpp" "$ROOT/src/budget.cpp" "$ROOT/src/workspace.cpp" "$ROOT/src/platform/posix.cpp" "$ROOT/src/pressure.cpp" "${platform_sources[@]}" "${platform_flags[@]}" -lz -o "$TMP"
 mv -f -- "$TMP" "$ROOT/build/nativeai"
 if [[ "$TEST_MODE" == 1 ]]; then
   exec bash "$ROOT/tests/cli_test.sh" "$ROOT/build/nativeai"
@@ -49,7 +51,7 @@ if [[ "${1:-}" == gui || "${1:-}" == --gui ]]; then
   shift
   if [[ "$(uname -s)" != Darwin ]]; then echo 'GUI currently macOS-only; use CLI on Linux.' >&2; exit 1; fi
   if [[ $# -ne 0 ]]; then echo 'Usage: ./run.sh gui' >&2; exit 1; fi
-  "$COMPILER" -std=c++20 -O2 -Wall -Wextra -fobjc-arc -I"$ROOT/include" "$ROOT/src/gui/macos_gui.mm" -framework Cocoa -framework WebKit -o "$ROOT/build/nativeai-gui"
+  "$COMPILER" -std=c++20 -O2 -Wall -Wextra -fobjc-arc -I"$ROOT/include" "$ROOT/src/gui/macos_gui.mm" "$ROOT/src/logger.cpp" -lz -framework Cocoa -framework WebKit -o "$ROOT/build/nativeai-gui"
   exec "$ROOT/build/nativeai-gui" "$ROOT/build/nativeai" "$ROOT/ui/index.html" "$(pwd -P)/NativeAI-data"
 fi
 # Commands execute in the caller's working directory; default data is therefore local to it.

@@ -16,7 +16,7 @@ The macOS AppKit/WKWebView frontend uses local HTML/CSS and JavaScript. The Obje
 
 The new model module reads bounded GGUF metadata and computes an FP16 KV + file + runtime margin estimate for llama/qwen2. A resource admission check gates the external CPU-only llama-cli adapter; it uses execv without shell interpretation. Install is explicit and source tag b5046 is a compatibility candidate. The model reader is not a full GGUF validator or sandbox. Storage threshold warnings use statvfs volume data, not RAM. Tests use synthetic metadata and /bin/echo as an argv/launch fixture; real engine and GUI subsequently passed a physical test on Intel Monterey (see reference platform).
 
-## V0.0.4 (implemented; desktop physical validation pending)
+## V0.0.4 (implemented; user physical inference run reported)
 
 Two independently drained process pipes carry engine answer and diagnostics. The GUI receives bounded UTF-8 text chunks without interpreting model text as HTML; performance measurements are parsed from final engine diagnostics. A separate low-frequency telemetry process samples without GPU discovery, plus a bounded graph history. Explicit reserve update uses a temporary file and atomic rename, and the CLI caps requested CPU threads according to the policy. User-initiated exports use the native file chooser. No actual OS-enforced quota, persistent engine or automatic adaptive tuning yet.
 
@@ -44,3 +44,8 @@ The controller is software, inspired by embedded feedback systems; it targets so
 3. V0.0.4 — streaming, telemetry, controls and measured outputs. Full controller, watchdog, scheduler, and persistent engine deferred to later releases.
 4. V0.0.5 — native workspace isolation, governance controls and expanded WebView desktop UI.
 5. Later — validated GPU backends, bounded parallel DAG execution, Raspberry Pi, Windows and Android adapters.
+
+
+## V0.0.5 — operational log service
+
+Core and macOS GUI reuse one C++ logger module with zlib compression and POSIX interprocess locking. There are separate ACTIVITY and ERROR streams with local calendar year/month-year/day paths, daily catch-up compression, non-destructive handling of failures and no automatic retention deletion. GUI sessions propagate a request ID into CLI subprocesses. No raw inference data is written automatically. The answer stream gains a bounded prefix filter for known engine end markers. This is diagnostic logging, not an OS security boundary or an immutable audit trail.

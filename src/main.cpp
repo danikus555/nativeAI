@@ -1,6 +1,7 @@
 #include "nativeai/pressure.hpp"
 #include "nativeai/workspace.hpp"
 #include "nativeai/model.hpp"
+#include "nativeai/logger.hpp"
 #include <cstdlib>
 #include <charconv>
 #include <chrono>
@@ -25,7 +26,7 @@ static U parse_positive(const std::string& value,U max) {
     return n;
 }
 static void help() {
-    std::cout<<"NativeAI 0.0.4\nUsage: nativeai [start|status|telemetry|models|check|watch|inspect|run|set-reserve|--help|--version] [--workspace PATH]\n"
+    std::cout<<"NativeAI 0.0.5\nUsage: nativeai [start|status|telemetry|models|check|watch|inspect|run|set-reserve|--help|--version] [--workspace PATH]\n"
     "start    Initialize workspace and show diagnostics (default)\n"
     "status   Show hardware, telemetry and estimated budget\n"
     "models   List .gguf candidate files without loading them\n"
@@ -71,13 +72,20 @@ static void print_sample(const nativeai::Hardware& h,const nativeai::Budget& b) 
     show_bytes("Additional memory planning ceiling",b.memory_bytes);
 }
 int main(int argc,char** argv) {
+    fs::path root="NativeAI-data";
+    bool log_ready=false;
+    auto record=[&](nativeai::LogLevel level,std::string_view event,nativeai::LogFields fields={},bool rotate=false){
+        if(log_ready && !nativeai::log_event(root,level,"core",event,fields,{},{},std::time(nullptr),rotate))
+            std::cerr<<"NativeAI: log write or rotation incomplete; check LOGS permissions and disk space.\n";
+    };
+    using L=nativeai::LogLevel;
     try {
         std::string cmd="start"; int i=1;
         if(i<argc && std::string(argv[i])!="--workspace") cmd=argv[i++];
         if(cmd=="--help" && i==argc){help();return 0;}
-        if(cmd=="--version" && i==argc){std::cout<<"0.0.4\n";return 0;}
+        if(cmd=="--version" && i==argc){std::cout<<"0.0.5\n";return 0;}
         if(cmd!="start" && cmd!="status" && cmd!="models" && cmd!="check" && cmd!="watch" && cmd!="inspect" && cmd!="run" && cmd!="telemetry" && cmd!="set-reserve") throw std::runtime_error("unknown command; use --help");
-        fs::path root="NativeAI-data"; bool explicit_root=false,explicit_samples=false;
+        bool explicit_root=false,explicit_samples=false;
         U samples=5; std::optional<U> required; std::string model,prompt; unsigned context=1024,tokens=128; bool got_context=false,got_tokens=false; std::optional<unsigned> threads,percent;
         while(i<argc) {
             std::string flag=argv[i++];
@@ -94,12 +102,14 @@ int main(int argc,char** argv) {
             else if(flag=="--percent" && cmd=="set-reserve" && !percent)percent=static_cast<unsigned>(parse_positive(value,90));
             else throw std::runtime_error("unexpected or duplicate option");
         }
+        log_ready=true;
         if(cmd=="check" && !required) throw std::runtime_error("check requires --required-mib N");
-        if(cmd=="models"){nativeai::list_models(root,std::cout);return 0;}
-        if(cmd=="start") nativeai::initialize_workspace(root);
+        if(cmd=="models"){nativeai::list_models(root,std::cout);record(L::activity,"MODELS_LISTED");return 0;}
+        if(cmd=="start") {nativeai::initialize_workspace(root);record(L::activity,"WORKSPACE_STARTED",{},true);}
         if(cmd=="set-reserve") {
             if(!percent)throw std::runtime_error("set-reserve requires --percent N");
             nativeai::save_reserve(root,*percent);
+            record(L::activity,"RESERVE_UPDATED",{{"reserve_percent",std::to_string(*percent)}});
             std::cout<<"Reserve policy: "<<*percent<<"%\n";return 0;
         }
         unsigned reserve=nativeai::load_reserve(root);
@@ -119,9 +129,11 @@ int main(int argc,char** argv) {
             const auto assessment=nativeai::assess_resources(h,budget,estimate);
             if(!estimate||!assessment.approved) {
                 out<<"Admission estimate: DENIED\n"<<(estimate?assessment.message:"Unsupported or incomplete metadata for this memory estimate.")<<'\n';
+                record(L::activity,"ADMISSION_DENIED",{{"command",cmd}});
                 return 2;
             }
             out<<"Admission estimate: PASS (advisory, not an OS quota)\n";
+            record(L::activity,"ADMISSION_APPROVED",{{"command",cmd},{"estimated_bytes",std::to_string(*estimate)},{"context",std::to_string(context)}});
             if(cmd=="inspect")return 0;
             if(prompt.empty())throw std::runtime_error("--prompt TEXT required");
             if(tokens>=context)throw std::runtime_error("token limit must be smaller than context");
@@ -131,9 +143,10 @@ int main(int argc,char** argv) {
             unsigned selected=threads.value_or(budget.suggested_workers);
             if(!selected || selected>budget.suggested_workers)throw std::runtime_error("requested threads exceed current resource policy");
             out<<"Starting local CPU inference (no GPU offload), threads: "<<selected<<"\n"<<std::flush;
+            record(L::activity,"INFERENCE_REQUESTED",{{"threads",std::to_string(selected)},{"context",std::to_string(context)},{"max_output_tokens",std::to_string(tokens)}});
             return nativeai::run_llama(fs::absolute(engine),path,info,prompt,context,tokens,selected);
         }
-        std::cout<<"NativeAI 0.0.4 | diagnostics and advisory resource policy\n";
+        std::cout<<"NativeAI 0.0.5 | diagnostics and advisory resource policy\n";
         nativeai::PressureFilter filter;
         for(U j=0;j<(cmd=="watch"?samples:1);++j) {
             auto h=nativeai::detect_hardware(root.string(),j==0 && cmd!="check" && cmd!="telemetry");
@@ -146,14 +159,19 @@ int main(int argc,char** argv) {
             std::cout<<"Resource state: "<<nativeai::pressure_name(stable)<<'\n';
             if(stable!=result.pressure) std::cout<<"Recovery pending; waiting for stable telemetry. Current sample: "<<nativeai::pressure_name(result.pressure)<<'\n';
             else std::cout<<result.message<<'\n';
+            record(L::activity,"RESOURCE_SAMPLE",{{"command",cmd},{"state",nativeai::pressure_name(stable)},
+                {"memory_budget_bytes",b.memory_bytes?std::to_string(*b.memory_bytes):"unavailable"},
+                {"cpu_percent",h.cpu_load_percent?std::to_string(*h.cpu_load_percent):"unavailable"},
+                {"thermal",h.thermal}});
             if(required) {
                 show_bytes("Requested memory",required);
                 std::cout<<"Admission estimate: "<<(result.approved?"PASS":"DENIED")<<'\n';
+                record(L::activity,result.approved?"ADMISSION_APPROVED":"ADMISSION_DENIED",{{"command",cmd},{"required_bytes",std::to_string(*required)}});
                 return result.approved?0:2;
             }
             if(cmd=="watch" && j+1<samples) std::this_thread::sleep_for(std::chrono::milliseconds(800));
         }
         std::cout<<"CPU inference available when local llama-cli is installed; OS-enforced limits, GPU execution and sandbox not implemented\nWorkspace: "<<fs::absolute(root)<<'\n';
         return 0;
-    } catch(const std::exception& e){std::cerr<<"NativeAI: "<<e.what()<<'\n';return 1;}
+    } catch(const std::exception& e){record(L::error,"COMMAND_FAILED");std::cerr<<"NativeAI: "<<e.what()<<'\n';return 1;}
 }
