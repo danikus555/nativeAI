@@ -18,4 +18,4 @@ These observations are reference data, not fixed hardware assumptions or a simul
 - llama.cpp b5046 setup completed on macOS with Apple Clang 14.0.0 x86_64; Accelerate/BLAS enabled. Engine reported commit 74d4f5b.
 - Native GUI launched and generated a real response with Qwen2.5 1.5B Instruct Q4_K_M; GGUF v3 / qwen2 / 339 tensors, file 1.04 GiB, advisory estimate 2.33 GiB, ceiling 4.93 GiB at CLI inspection.
 - One recorded CLI trial: context 1024, generation cap 128, CPU threads 9, GPU offload 0; prompt evaluation 15 tokens / 131.86 ms (113.76 tok/s), decode 127 runs / 5430.15 ms (23.39 tok/s), reported load time 1012.97 ms, reported total 5752.86 ms. KV buffer 28.00 MiB, compute buffer 74.94 MiB. This is one measurement, not a statistically controlled benchmark; reported buffers are not peak process RSS.
-- v0.0.4 streaming GUI, settings and telemetry require a fresh physical validation.
+- v0.0.4 user-reported physical run: 23.13 tok/s generation, 112.83 tok/s prompt processing, 1.34 s engine total (Qwen2.5 1.5B Q4_K_M, CPU, 9 threads, context 2048). v0.0.5 needs a fresh test on macOS.

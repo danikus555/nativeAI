@@ -1,6 +1,8 @@
 #import <Cocoa/Cocoa.h>
 #import <WebKit/WebKit.h>
 #include "nativeai/utf8_stream.hpp"
+#include "nativeai/answer_filter.hpp"
+#include "nativeai/logger.hpp"
 static NSString *clean(const std::string& value) {
     return [[NSString alloc] initWithBytes:value.data() length:value.size() encoding:NSUTF8StringEncoding] ?: @"";
 }
@@ -19,6 +21,7 @@ static BOOL validNumber(id value,NSInteger min,NSInteger max) {
 @property(nonatomic,strong) NSTask *probe;
 @property(nonatomic,strong) NSString *taskAction;
 @property(nonatomic) BOOL stopped;
+@property(nonatomic,strong) NSString *session;
 @end
 @implementation NativeWindow
 - (void)send:(NSDictionary *)data {
@@ -36,32 +39,40 @@ static BOOL validNumber(id value,NSInteger min,NSInteger max) {
     [self send:@{@"type":@"models",@"items":names,@"workspace":self.workspace}];
 }
 - (void)readPipe:(NSFileHandle *)reader collected:(NSMutableString *)collected streaming:(BOOL)streaming channel:(NSString *)channel {
-    nativeai::Utf8Stream decoder;NSUInteger total=0;constexpr NSUInteger cap=1048576;
+    nativeai::Utf8Stream decoder;nativeai::AnswerFilter filter;
+    BOOL filterAnswer=streaming&&[channel isEqualToString:@"answer"];NSUInteger total=0;constexpr NSUInteger cap=1048576;
     while(YES) {
         @autoreleasepool {
             NSData *part=[reader availableData];if(!part.length)break;
             if(total>=cap)continue;
             NSUInteger n=MIN(part.length,cap-total);total+=n;
-            NSString *chunk=clean(decoder.feed(std::string_view(static_cast<const char*>(part.bytes),n)));
+            auto decoded=decoder.feed(std::string_view(static_cast<const char*>(part.bytes),n));
+            NSString *chunk=clean(filterAnswer?filter.feed(decoded):decoded);
             if(chunk.length){
                 [collected appendString:chunk];
                 if(streaming)dispatch_async(dispatch_get_main_queue(),^{[self send:@{@"type":@"stream",@"channel":channel,@"text":chunk}];});
             }
         }
     }
-    NSString *tail=clean(decoder.feed("",true));
+    auto decoded=decoder.feed("",true);
+    NSString *tail=clean(filterAnswer?filter.feed(decoded,true):decoded);
     if(total>=cap)tail=[tail stringByAppendingString:@"\n[Output capped at 1 MiB]\n"];
     if(tail.length){[collected appendString:tail];if(streaming)dispatch_async(dispatch_get_main_queue(),^{[self send:@{@"type":@"stream",@"channel":channel,@"text":tail}];});}
 }
 - (void)launch:(NSString *)action args:(NSArray<NSString *> *)params {
     if(self.task){[self send:@{@"type":@"error",@"text":@"A task is already running."}];return;}
     NSTask *task=[NSTask new];
+    NSString *request=[[NSUUID UUID] UUIDString],*workspace=[self.workspace copy],*session=self.session;
+    NSMutableDictionary *environment=[[[NSProcessInfo processInfo] environment] mutableCopy];
+    environment[@"NATIVEAI_SESSION_ID"]=session;environment[@"NATIVEAI_REQUEST_ID"]=request;task.environment=environment;
     task.executableURL=[NSURL fileURLWithPath:self.cli];
     task.arguments=[params arrayByAddingObjectsFromArray:@[@"--workspace",self.workspace]];
     NSPipe *output=[NSPipe pipe],*errors=[NSPipe pipe];task.standardOutput=output;task.standardError=errors;
     task.standardInput=[NSFileHandle fileHandleWithNullDevice];
     NSError *error=nil;
-    if(![task launchAndReturnError:&error]){[self send:@{@"type":@"error",@"text":error.localizedDescription?:@"Cannot launch core"}];return;}
+    if(![task launchAndReturnError:&error]){
+        nativeai::log_event(workspace.fileSystemRepresentation,nativeai::LogLevel::error,"gui","TASK_LAUNCH_FAILED",{},session.UTF8String,request.UTF8String);
+        [self send:@{@"type":@"error",@"text":error.localizedDescription?:@"Cannot launch core"}];return;}
     self.task=task;self.taskAction=action;self.stopped=NO;
     BOOL streaming=[action isEqualToString:@"run"];
     [self send:@{@"type":@"busy",@"action":action}];
@@ -74,6 +85,28 @@ static BOOL validNumber(id value,NSInteger min,NSInteger max) {
     dispatch_group_notify(group,dispatch_get_main_queue(), ^{
         BOOL stopped=self.stopped;self.task=nil;self.taskAction=nil;
         [self send:@{@"type":@"result",@"action":action,@"text":answer,@"log":log,@"exit":@(task.terminationStatus),@"stopped":@(stopped)}];
+        if(streaming){
+            int code=task.terminationStatus;
+            NSString *diagnostics=[log copy];
+            dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0), ^{
+                // Extract only numerical performance metrics, never store the raw engine log.
+                auto metric=[&](NSString *pattern)->std::string {
+                    NSRegularExpression *regex=[NSRegularExpression regularExpressionWithPattern:pattern options:0 error:nullptr];
+                    NSTextCheckingResult *match=[regex firstMatchInString:diagnostics options:0 range:NSMakeRange(0,diagnostics.length)];
+                    if(!match)return "unavailable";
+                    return std::string([diagnostics substringWithRange:[match rangeAtIndex:1]].UTF8String);
+                };
+                auto speed=metric(@"llama_perf_context_print:[ \t]+eval time[^\n]*?([0-9]+(?:[.][0-9]+)?) tokens per second");
+                auto prefill=metric(@"llama_perf_context_print:[ \t]+prompt eval time[^\n]*?([0-9]+(?:[.][0-9]+)?) tokens per second");
+                auto ms=metric(@"llama_perf_context_print:[ \t]+total time[ \t]*=[ \t]*([0-9]+(?:[.][0-9]+)?) ms");
+                bool ok=nativeai::log_event(workspace.fileSystemRepresentation,
+                    (!stopped&&code!=0&&code!=2)?nativeai::LogLevel::error:nativeai::LogLevel::activity,
+                    "gui",stopped?"INFERENCE_STOPPED":code==0?"INFERENCE_FINISHED":code==2?"INFERENCE_DENIED":"INFERENCE_FAILED",
+                    {{"exit_code",std::to_string(code)},{"generation_tok_s",speed},{"prompt_tok_s",prefill},{"engine_total_ms",ms}},
+                    session.UTF8String,request.UTF8String);
+                if(!ok)dispatch_async(dispatch_get_main_queue(),^{[self send:@{@"type":@"logging-warning"}];});
+            });
+        }
         if([action isEqualToString:@"start"])[self models];
     });
 }
@@ -81,6 +114,8 @@ static BOOL validNumber(id value,NSInteger min,NSInteger max) {
     // Separate bounded probe; never rediscover GPU during regular samples.
     if(self.probe || (self.task && ![self.taskAction isEqualToString:@"run"]))return;
     NSTask *task=[NSTask new];NSString *workspace=[self.workspace copy];
+    NSMutableDictionary *environment=[[[NSProcessInfo processInfo] environment] mutableCopy];
+    environment[@"NATIVEAI_SESSION_ID"]=self.session;environment[@"NATIVEAI_REQUEST_ID"]=[[NSUUID UUID] UUIDString];task.environment=environment;
     task.executableURL=[NSURL fileURLWithPath:self.cli];task.arguments=@[@"telemetry",@"--workspace",workspace];
     NSPipe *pipe=[NSPipe pipe];task.standardOutput=pipe;task.standardError=pipe;task.standardInput=[NSFileHandle fileHandleWithNullDevice];
     NSError *error=nil;if(![task launchAndReturnError:&error])return;
@@ -101,7 +136,7 @@ static BOOL validNumber(id value,NSInteger min,NSInteger max) {
     BOOL isLog=[kind isEqualToString:@"log"];
     if(!isLog&&![kind isEqualToString:@"answer"])return;
     NSSavePanel *panel=[NSSavePanel savePanel];panel.allowedFileTypes=@[@"txt"];
-    panel.directoryURL=[NSURL fileURLWithPath:[self.workspace stringByAppendingPathComponent:(isLog?@"LOGS":@"OUT")]];
+    panel.directoryURL=[NSURL fileURLWithPath:[self.workspace stringByAppendingPathComponent:@"OUT"]];
     panel.nameFieldStringValue=isLog?@"nativeai-diagnostics.txt":@"nativeai-answer.txt";
     if([panel runModal]!=NSModalResponseOK)return;
     NSError *error=nil;
@@ -162,7 +197,7 @@ int main(int argc,char **argv){
     @autoreleasepool{
         if(argc!=4)return 1;
         NSApplication *app=[NSApplication sharedApplication];[app setActivationPolicy:NSApplicationActivationPolicyRegular];
-        __attribute__((objc_precise_lifetime)) NativeWindow *delegate=[NativeWindow new];delegate.cli=[NSString stringWithUTF8String:argv[1]];delegate.html=[NSString stringWithUTF8String:argv[2]];delegate.workspace=[NSString stringWithUTF8String:argv[3]];
+        __attribute__((objc_precise_lifetime)) NativeWindow *delegate=[NativeWindow new];delegate.session=[[NSUUID UUID] UUIDString];delegate.cli=[NSString stringWithUTF8String:argv[1]];delegate.html=[NSString stringWithUTF8String:argv[2]];delegate.workspace=[NSString stringWithUTF8String:argv[3]];
         app.delegate=delegate;[app run];return 0;
     }
 }

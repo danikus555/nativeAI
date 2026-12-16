@@ -1,6 +1,6 @@
 # NativeAI
 
-Hardware-adaptive local AI runtime. Version **0.0.4 — streaming GUI, live resource monitor and configurable inference**. Previous v0.0.3 CPU inference is physically validated; this update awaits a macOS rerun.
+Hardware-adaptive local AI runtime. Version **0.0.5 — structured activity/error logs, daily GZIP rotation and clean GUI answers**. v0.0.4 was physically exercised on an Intel Mac; this update awaits a macOS rerun.
 
 ## Start on macOS or Linux
 
@@ -10,7 +10,7 @@ Open the cloned repository in Terminal, VS Code or IntelliJ IDEA and run:
 ./run.sh
 ```
 
-On an Intel Mac with macOS Monterey, the intended compiler is Apple Clang from the Command Line Tools. If they are not installed, run `xcode-select --install` once, complete the installation, then retry. Linux requires a C++20-capable compiler and Bash. No Docker, CMake, JVM, Node.js, Python, cloud services or paid CI are required by the launcher. No tools or models are downloaded automatically. The launcher rebuilds from source and runs the CLI. CMake is required only for the optional external inference engine setup.
+On an Intel Mac with macOS Monterey, the intended compiler is Apple Clang from the Command Line Tools. If they are not installed, run `xcode-select --install` once, complete the installation, then retry. Linux requires a C++20-capable compiler, Bash and zlib development headers (e.g. zlib1g-dev on Debian/Ubuntu). macOS uses the system SDK zlib. No Docker, CMake, JVM, Node.js, Python, cloud services or paid CI are required by the launcher. No tools or models are downloaded automatically. The launcher rebuilds from source and runs the CLI. CMake is required only for the optional external inference engine setup.
 
 ```bash
 ./run.sh start --workspace "$HOME/Documents/NativeAI"
@@ -35,6 +35,8 @@ NativeAI-data/
   OUT/
   WORKSPACE/
   LOGS/
+    ACTIVITY/
+    ERROR/
   SETTINGS/      # settings.conf
   CACHE/
 ```
@@ -54,7 +56,7 @@ See [architecture](docs/ARCHITECTURE.md) and [Gherkin requirements](docs/require
 
 ## Validation
 
-Linux: v0.0.4 launcher, budget, GGUF metadata, UTF-8 streaming, subprocess adapter and CLI tests executed in development; JavaScript syntax checked. macOS Monterey: v0.0.1/v0.0.2 tests and v0.0.3 GUI, llama.cpp build and real CPU inference passed on the first physical Intel Mac. One measured v0.0.3 decode rate was 23.39 tok/s (see reference platform). v0.0.4 GUI needs physical validation. Windows, Android, GPU execution and Raspberry Pi-specific builds are future work. No safety certification is claimed.
+Linux: v0.0.4 launcher, budget, GGUF metadata, UTF-8 streaming, subprocess adapter and CLI tests executed in development; JavaScript syntax checked. macOS Monterey: v0.0.1/v0.0.2 tests and v0.0.3 GUI, llama.cpp build and real CPU inference passed on the first physical Intel Mac. One measured v0.0.3 decode rate was 23.39 tok/s (see reference platform). v0.0.4 GUI displayed a real CPU result at 23.13 tok/s on the reference Mac. v0.0.5 macOS GUI remains to be validated. Windows, Android, GPU execution and Raspberry Pi-specific builds are future work. No safety certification is claimed.
 
 ## Resource advisory commands (v0.0.2)
 
@@ -104,7 +106,34 @@ Existing engine/model files in .deps and workspace are reused; no engine rebuild
 - Live telemetry every four seconds, using a distinct sample process without GPU discovery; CPU and RAM-budget history graphs show up to 60 recent samples, including during inference. Unavailable samples are not converted to zero. The state is advisory and does not change CPU frequency or terminate applications.
 - Select context, max output tokens and explicit CPU worker count (never above the current policy recommendation). Default GUI context/output is 2048/256; actual output may stop earlier. Compare thread counts manually under the same conditions.
 - Reserve policy of 25–90% saved atomically to the existing settings file, preserving comments. Changes are disabled in the GUI while inference runs.
-- Optional Save answer and Save log through a native file picker defaulting to OUT and LOGS respectively; no automatic persistent prompt/output logging.
+- Optional Save answer and Save log through a native file picker both defaulting to OUT in v0.0.5; no automatic persistent prompt/output logging.
 - CLI `telemetry`, `set-reserve --percent N`, and `run --threads N --context N --tokens N`.
 
 Persistent model loading, conversation history, automatic thread benchmarking, GPU inference, watchdog-based enforcement and general OS isolation are not implemented. Every prompt still starts a fresh CPU engine. Live telemetry is observation, not guaranteed closed-loop real-time control.
+
+
+## v0.0.5 — operational logging
+
+The native logger writes JSON Lines for workspace initialization, model admission, resource samples, reserve changes, inference requests and GUI inference results/errors. An ordinary denial is an activity, not an engine failure. Automatic logs contain no prompts, response text, model filenames, raw engine output or absolute project paths. A manually exported raw diagnostic file can contain sensitive data; it defaults to OUT and requires explicit user action.
+
+Example layout (local calendar date):
+
+```text
+LOGS/
+  ACTIVITY/
+    2026/
+      122026/
+        15122026.log.gz
+        16122026.log
+  ERROR/
+    2026/
+      122026/
+        15122026.log.gz
+        16122026.log
+```
+
+Only days with recorded events get files; ERROR does not get a daily file until an error occurs. Previous days are compressed on the first write of a new day or workspace start, including missed days. No retention deletion or size-based numbering. An interprocess lock serializes appends/rotation; a failed compression or archive collision preserves the original and reports a warning. A hidden lock file stores the last successful rotation day. Existing manually exported flat files are not moved or deleted. Log data values are strings with timestamp, session/request/task identifiers and event codes. The task ID corresponds to the request ID for this single-task prototype.
+
+GUI answer streaming filters known end markers, including chunk boundaries; the same cleaned answer is saved. CLI inference still execs the engine directly, so CLI terminal output and completion are not postprocessed; completed inference metrics are recorded by the GUI. Errors before a workspace is resolved are reported to stderr only. No OS sandbox, cryptographic logging, or hard real-time guarantees are claimed.
+
+Tests cover concurrent writers, day/month/year rollover, restart catch-up, gzip integrity, no overwrite, symlink skipping and split marker removal. 
