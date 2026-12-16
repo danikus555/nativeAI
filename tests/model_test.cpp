@@ -1,4 +1,5 @@
 #include "nativeai/model.hpp"
+#include "nativeai/gpu_plan.hpp"
 #include <cassert>
 #include <filesystem>
 #include <fstream>
@@ -38,5 +39,21 @@ int main(){
     int status=0;pid_t pid=fork();assert(pid>=0);
     if(pid==0){try{nativeai::run_llama("/bin/echo",path,m,"hello; not a command",1024,64,2);}catch(...){_exit(1);}_exit(1);}
     assert(waitpid(pid,&status,0)==pid&&WIFEXITED(status)&&WEXITSTATUS(status)==0);
-    fs::remove_all(root);std::cout<<"GGUF metadata and subprocess adapter tests: PASS (not inference)\n";
+    // Dedicated GPU selection ignores integrated memory, requires a registry ID
+    // and uses the smaller known capacity/recommended working set.
+    nativeai::Hardware h;
+    nativeai::Gpu integrated;integrated.memory_kind="shared";integrated.metal_registry_id=1;integrated.working_set_bytes=8ULL<<30;
+    nativeai::Gpu dedicated;dedicated.memory_kind="dedicated";dedicated.metal_registry_id=2;dedicated.working_set_bytes=4ULL<<30;
+    h.gpus={integrated,dedicated};
+    auto plan=nativeai::plan_metal(h);assert(plan.device==&h.gpus[1]&&plan.budget==(3ULL<<30));
+    h.gpus[1].dedicated_bytes=2ULL<<30;assert(nativeai::plan_metal(h).budget==(3ULL<<29));
+    h.gpus[1].metal_registry_id.reset();assert(!nativeai::plan_metal(h).device);
+    denied=false;try{nativeai::run_llama("/bin/echo",path,m,"hello",1024,64,2,30);}catch(const std::runtime_error&){denied=true;}assert(denied);
+    int fds[2];assert(pipe(fds)==0);pid=fork();assert(pid>=0);
+    if(pid==0){close(fds[0]);dup2(fds[1],STDOUT_FILENO);close(fds[1]);try{nativeai::run_llama("/bin/echo",path,m,"hello",1024,64,2,7,42);}catch(...){_exit(1);}_exit(1);}
+    close(fds[1]);std::string args;char buf[256];ssize_t n;
+    while((n=read(fds[0],buf,sizeof(buf)))>0)args.append(buf,n);
+    close(fds[0]);assert(waitpid(pid,&status,0)==pid&&WIFEXITED(status)&&WEXITSTATUS(status)==0);
+    assert(args.find("-ngl 7 ")!=std::string::npos&&args.find("--seed 42")!=std::string::npos);
+    fs::remove_all(root);std::cout<<"GGUF metadata, GPU planner and subprocess adapter tests: PASS (not inference)\n";
 }

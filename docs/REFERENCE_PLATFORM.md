@@ -19,3 +19,13 @@ These observations are reference data, not fixed hardware assumptions or a simul
 - Native GUI launched and generated a real response with Qwen2.5 1.5B Instruct Q4_K_M; GGUF v3 / qwen2 / 339 tensors, file 1.04 GiB, advisory estimate 2.33 GiB, ceiling 4.93 GiB at CLI inspection.
 - One recorded CLI trial: context 1024, generation cap 128, CPU threads 9, GPU offload 0; prompt evaluation 15 tokens / 131.86 ms (113.76 tok/s), decode 127 runs / 5430.15 ms (23.39 tok/s), reported load time 1012.97 ms, reported total 5752.86 ms. KV buffer 28.00 MiB, compute buffer 74.94 MiB. This is one measurement, not a statistically controlled benchmark; reported buffers are not peak process RSS.
 - v0.0.4 user-reported physical run: 23.13 tok/s generation, 112.83 tok/s prompt processing, 1.34 s engine total (Qwen2.5 1.5B Q4_K_M, CPU, 9 threads, context 2048). v0.0.5 needs a fresh test on macOS.
+
+
+### v0.0.5 physical reference baseline (user-provided diagnostics, 2026-12-16)
+
+- macOS Monterey Darwin 21.5.0, Intel i7-9750H, 32 GiB RAM, AMD Radeon Pro 555X reported Metal working set 4 GiB; not confirmed free VRAM.
+- Qwen2.5 1.5B Q4_K_M, CPU only, 9 threads.
+- Six context-2048, max-256-output short runs: 22.48, 22.36, 21.90, 22.15, 22.30, 22.45 tok/s; mean 22.27. Different prompts and random seeds.
+- Long run: context 4096, max output 2048, 1934 eval runs, 20.67 tok/s, 95.05 s engine total. Thermal nominal to fair after approximately 50 s. 24 telemetry points, CPU load 78.28–86.72%, additional RAM budget 4.55–5.17 GiB.
+- Journal had 305 valid JSON lines and seven matched completed inference events, all exit 0.
+- v0.0.6 Metal is experimental, not physically validated; compare same prompt, context, seed, output limit and threads.

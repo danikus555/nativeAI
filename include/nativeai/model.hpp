@@ -14,5 +14,5 @@ std::filesystem::path model_path(const std::filesystem::path& workspace, const s
 ModelInfo inspect_gguf(const std::filesystem::path& path);
 std::optional<std::uint64_t> estimate_model_bytes(const ModelInfo&, unsigned context);
 int run_llama(const std::filesystem::path& engine, const std::filesystem::path& model,
-    const ModelInfo&, const std::string& prompt, unsigned context, unsigned tokens, unsigned threads);
+    const ModelInfo&, const std::string& prompt, unsigned context, unsigned tokens, unsigned threads, unsigned gpu_layers=0, std::optional<unsigned> seed={});
 }

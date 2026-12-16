@@ -46,6 +46,7 @@ mv -f -- "$TMP" "$ROOT/build/nativeai"
 if [[ "$TEST_MODE" == 1 ]]; then
   exec bash "$ROOT/tests/cli_test.sh" "$ROOT/build/nativeai"
 fi
+export NATIVEAI_METAL_ENGINE="$ROOT/.deps/llama-metal/build/bin/llama-cli"
 export NATIVEAI_ENGINE="${NATIVEAI_ENGINE:-$ROOT/.deps/llama.cpp/build/bin/llama-cli}"
 if [[ "${1:-}" == gui || "${1:-}" == --gui ]]; then
   shift

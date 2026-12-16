@@ -18,7 +18,8 @@ void detect_macos_devices(Hardware& h, bool discover_gpus) {
             Gpu gpu;
             const char* name=[[device name] UTF8String];
             gpu.name=name?name:"Metal device";
-            const bool shared=[device hasUnifiedMemory];
+            gpu.metal_registry_id=[device registryID];
+            const bool shared=[device hasUnifiedMemory] || [device isLowPower];
             gpu.memory_kind=shared?"shared":"dedicated";
             const auto working=[device recommendedMaxWorkingSetSize];
             if (working) gpu.working_set_bytes=working;

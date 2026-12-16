@@ -98,11 +98,12 @@ static BOOL validNumber(id value,NSInteger min,NSInteger max) {
                 };
                 auto speed=metric(@"llama_perf_context_print:[ \t]+eval time[^\n]*?([0-9]+(?:[.][0-9]+)?) tokens per second");
                 auto prefill=metric(@"llama_perf_context_print:[ \t]+prompt eval time[^\n]*?([0-9]+(?:[.][0-9]+)?) tokens per second");
+                auto offload=metric(@"offloaded ([0-9]+)/[0-9]+ layers to GPU");
                 auto ms=metric(@"llama_perf_context_print:[ \t]+total time[ \t]*=[ \t]*([0-9]+(?:[.][0-9]+)?) ms");
                 bool ok=nativeai::log_event(workspace.fileSystemRepresentation,
                     (!stopped&&code!=0&&code!=2)?nativeai::LogLevel::error:nativeai::LogLevel::activity,
                     "gui",stopped?"INFERENCE_STOPPED":code==0?"INFERENCE_FINISHED":code==2?"INFERENCE_DENIED":"INFERENCE_FAILED",
-                    {{"exit_code",std::to_string(code)},{"generation_tok_s",speed},{"prompt_tok_s",prefill},{"engine_total_ms",ms}},
+                    {{"exit_code",std::to_string(code)},{"generation_tok_s",speed},{"prompt_tok_s",prefill},{"engine_total_ms",ms},{"offloaded_layers",offload}},
                     session.UTF8String,request.UTF8String);
                 if(!ok)dispatch_async(dispatch_get_main_queue(),^{[self send:@{@"type":@"logging-warning"}];});
             });
@@ -164,12 +165,13 @@ static BOOL validNumber(id value,NSInteger min,NSInteger max) {
     if([action isEqualToString:@"models"]){[self models];return;}
     if([action isEqualToString:@"inspect"]||[action isEqualToString:@"run"]){
         NSString *model=data[@"model"],*prompt=data[@"prompt"];
-        id context=data[@"context"],tokens=data[@"tokens"],threads=data[@"threads"];
-        if(![model isKindOfClass:NSString.class]||!model.length||!validNumber(context,256,8192))return;
-        NSMutableArray *args=[NSMutableArray arrayWithArray:@[action,@"--model",model,@"--context",[context stringValue]]];
+        id context=data[@"context"],tokens=data[@"tokens"],threads=data[@"threads"],layers=data[@"gpuLayers"],seed=data[@"seed"];
+        if(![model isKindOfClass:NSString.class]||!model.length||!validNumber(context,256,8192)||!validNumber(layers,0,257))return;
+        NSMutableArray *args=[NSMutableArray arrayWithArray:@[action,@"--model",model,@"--context",[context stringValue],@"--gpu-layers",[layers stringValue]]];
         if([action isEqualToString:@"run"]){
             if(![prompt isKindOfClass:NSString.class]||!prompt.length||[prompt lengthOfBytesUsingEncoding:NSUTF8StringEncoding]>4000||!validNumber(tokens,1,2048)||!validNumber(threads,0,1024))return;
             [args addObjectsFromArray:@[@"--prompt",prompt,@"--tokens",[tokens stringValue]]];
+            if(seed && seed!=NSNull.null){if(!validNumber(seed,0,4294967294LL))return;[args addObjectsFromArray:@[@"--seed",[seed stringValue]]];}
             if([threads integerValue]) [args addObjectsFromArray:@[@"--threads",[threads stringValue]]];
         }
         [self launch:action args:args];

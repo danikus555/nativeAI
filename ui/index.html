@@ -4,8 +4,9 @@
 <title>NativeAI</title>
 <style>
 :root{color-scheme:dark;--bg:#101418;--panel:#1a2127;--line:#34404a;--fg:#edf3f7;--muted:#a6b3bd;--accent:#76ddba;--warn:#ffd27b;--red:#ff9b9b}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:14px -apple-system,BlinkMacSystemFont,Arial,sans-serif;line-height:1.55}header{display:flex;align-items:center;justify-content:space-between;padding:18px 26px;border-bottom:1px solid var(--line);gap:12px}h1{font-size:23px;margin:0;font-weight:650;letter-spacing:-.4px}small,.muted{color:var(--muted)}.shell{padding:24px;max-width:1400px;margin:auto}.summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:15px 0 22px}.tile{background:var(--panel);border:1px solid var(--line);border-radius:11px;padding:14px}.tile strong{display:block;font-size:23px;margin:6px 0;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.columns{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:18px}.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px;min-width:0}h2{font-size:17px;margin:0 0 12px}.row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}button,select,textarea,input{font:inherit;border:1px solid var(--line);background:#222c34;color:var(--fg);border-radius:7px;padding:9px 11px}button{cursor:pointer}button:disabled,select:disabled,textarea:disabled,input:disabled{opacity:.42;cursor:not-allowed}button.primary{background:var(--accent);color:#08261d;border-color:var(--accent);font-weight:650}button:hover:not(:disabled){filter:brightness(1.13)}button:focus-visible,select:focus-visible,textarea:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}select,textarea{width:100%;margin:7px 0 12px}textarea{min-height:90px;resize:vertical}select{-webkit-appearance:none;appearance:none}pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto;line-height:1.5;font-size:12px;background:#12191f;border:1px solid #2d3943;border-radius:8px;padding:12px;margin:10px 0 0;color:#d1dce4}#answer{font:15px/1.65 -apple-system,BlinkMacSystemFont,Arial,sans-serif;min-height:116px;max-height:330px;color:var(--fg)}#workspace{overflow-wrap:anywhere;max-width:100%;font-size:12px}#state{color:var(--accent)}.warn{color:var(--warn)!important}.critical{color:var(--red)!important}#message{min-height:24px;margin-top:8px;color:var(--warn)}.status{font-size:12px;color:var(--muted)}.controls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.controls label{font-size:12px;color:var(--muted)}.controls select{margin-top:5px}.metricrow{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}.metricrow span{background:#12191f;border:1px solid var(--line);border-radius:7px;padding:6px 9px;color:var(--muted);font-size:12px}.metricrow b{color:var(--fg)}details{border-top:1px solid var(--line);margin-top:15px;padding-top:12px}summary{cursor:pointer;color:var(--muted)}#reserveInput{width:88px}svg{display:block;width:100%;height:64px;background:#12191f;border-radius:7px;margin-top:8px}svg polyline{fill:none;stroke:var(--accent);stroke-width:2;vector-effect:non-scaling-stroke}svg .grid{stroke:#34404a;stroke-width:1}#ramGraph polyline{stroke:#83b8ff}#log{max-height:260px}@media(max-width:780px){.summary{grid-template-columns:repeat(2,1fr)}.columns{grid-template-columns:1fr}}
+#answer{white-space:normal;overflow:auto;overflow-wrap:anywhere;background:#12191f;border:1px solid #2d3943;border-radius:8px;padding:12px;margin:10px 0 0}#answer p{margin:0 0 10px;white-space:pre-wrap}#answer h3,#answer h4{margin:14px 0 6px}#answer pre{max-height:none;white-space:pre-wrap}#answer ul{padding-left:22px}#answer code{font-family:monospace;color:#d1dce4}#gpuInfo{display:block;margin:0 0 12px}#seed{width:100%;margin-top:5px}
 </style></head>
-<body><header><div><h1>NativeAI</h1><small>Local AI desktop · 0.0.5</small></div><div class="row"><button id="refresh">Refresh hardware</button><button id="folder">Workspace</button></div></header>
+<body><header><div><h1>NativeAI</h1><small>Local AI desktop · 0.0.6</small></div><div class="row"><button id="refresh">Refresh hardware</button><button id="folder">Workspace</button></div></header>
 <main class="shell">
 <div class="row"><div><strong>Workspace</strong> <span id="workspace" class="muted">Opening…</span></div><span id="busy" class="status">Ready</span></div>
 <section class="summary" aria-label="System resources">
@@ -21,11 +22,16 @@
 <label>Max output tokens <select id="tokens"><option>128</option><option selected>256</option><option>512</option><option>1024</option><option>2048</option></select></label>
 <label>CPU threads <select id="threads"><option value="0">Auto</option></select></label>
 </div>
+<div class="controls">
+<label>Compute backend <select id="backend"><option value="cpu">CPU (stable)</option><option value="metal">Metal (experimental)</option></select></label>
+<label>GPU layers <input id="gpuLayers" type="number" min="1" max="257" value="7" style="width:100%;margin-top:5px" disabled></label>
+<label>Seed (optional) <input id="seed" type="number" min="0" max="4294967294" placeholder="Random"></label>
+</div><small id="gpuInfo">Checking experimental Metal engine…</small>
 <label for="prompt">Prompt</label><textarea id="prompt" maxlength="850" placeholder="Ask a local model…"></textarea>
 <div class="row"><button id="inspect">Check requirements</button><button id="run" class="primary">Generate</button><button id="stop" disabled>Stop</button></div>
 <div id="message" role="status"></div>
-<div class="metricrow"><span>Generation <b id="speed">—</b></span><span>Prompt <b id="prefill">—</b></span><span>Time <b id="elapsed">—</b></span></div>
-<div class="row"><strong>AI response</strong><button id="saveAnswer" disabled>Save answer</button></div><pre id="answer">Select a trusted local GGUF model and enter a prompt.</pre>
+<div class="metricrow"><span>Generation <b id="speed">—</b></span><span>Prompt <b id="prefill">—</b></span><span>Time <b id="elapsed">—</b></span><span>GPU layers <b id="actualLayers">—</b></span></div>
+<div class="row"><strong>AI response</strong><button id="saveAnswer" disabled>Save answer</button></div><div id="answer">Select a trusted local GGUF model and enter a prompt.</div>
 <details id="checkDetails"><summary>Model requirements</summary><pre id="requirements">Run Check requirements to estimate memory.</pre></details>
 <details id="logDetails"><summary>Technical logs</summary><pre id="log">No inference logs yet.</pre><div class="row"><small>Export raw diagnostics manually to OUT.</small><button id="saveLog" disabled>Save log</button></div></details>
 </section>
@@ -40,15 +46,15 @@
 <script>
 "use strict";
 const $=id=>document.getElementById(id);
-let working=false, currentAction='', answer='', logs='', previousReserve=null, maxThreads=0;
+let working=false, currentAction='', answer='', logs='', previousReserve=null, maxThreads=0, metalReady=false, requestedLayers=0, requestedTokens=0;
 const cpuSeries=[],ramSeries=[];
 function post(action,extra={}){if(window.webkit?.messageHandlers?.nativeai)window.webkit.messageHandlers.nativeai.postMessage({action,...extra});else $('message').textContent='Native macOS bridge unavailable.';}
-function busy(on,name=''){working=on;currentAction=on?name:'';$('busy').textContent=on?'Running '+name+'…':'Ready';for(const id of ['refresh','folder','scan','model','prompt','context','tokens','threads','reserveInput','applyReserve'])$(id).disabled=on;$('inspect').disabled=on||!$('model').value;$('run').disabled=on||!$('model').value||!$('prompt').value.trim();$('stop').disabled=!on||name!=='run';$('saveAnswer').disabled=on||!answer.length;$('saveLog').disabled=on||!logs.length;}
+function busy(on,name=''){working=on;currentAction=on?name:'';$('busy').textContent=on?'Running '+name+'…':'Ready';for(const id of ['refresh','folder','scan','model','prompt','context','tokens','threads','backend','seed','reserveInput','applyReserve'])$(id).disabled=on;$('backend').options[1].disabled=!metalReady;$('gpuLayers').disabled=on||$('backend').value!=='metal';$('inspect').disabled=on||!$('model').value;$('run').disabled=on||!$('model').value||!$('prompt').value.trim();$('stop').disabled=!on||name!=='run';$('saveAnswer').disabled=on||!answer.length;$('saveLog').disabled=on||!logs.length;}
 function value(text,key){const line=text.split('\n').find(x=>x.startsWith(key+':'));return line?line.slice(key.length+1).trim():'—';}
 function number(s){const n=parseFloat(s);return Number.isFinite(n)?n:null;}
 function graph(id,series,v){if(v===null)return;series.push(Math.min(100,Math.max(0,v)));if(series.length>60)series.shift();$(id).querySelector('polyline').setAttribute('points',series.map((y,i)=>((series.length===1?240:i/(series.length-1)*240).toFixed(2))+','+(64-y*.64).toFixed(2)).join(' '));}
 function status(text,full){
- if(full)$('hardware').textContent=text;$('telemetry').textContent=text;$('ram').textContent=value(text,'Additional memory planning ceiling');$('cpu').textContent=value(text,'CPU load (system sample)');$('disk').textContent=value(text,'Workspace disk available');$('thermal').textContent='Thermal: '+value(text,'Thermal state');$('diskstate').textContent=value(text,'Storage state');const st=value(text,'Resource state');$('state').textContent=st;$('state').className=st==='NORMAL'?'':st==='WARNING'?'warn':'critical';$('diskstate').className=value(text,'Storage state').startsWith('NORMAL')?'':'warn';
+ if(full){$('hardware').textContent=text;const engine=value(text,'Metal engine'),candidate=value(text,'Metal candidate');metalReady=engine.startsWith('installed')&&candidate!=='no eligible dedicated device'&&candidate!=='—';$('gpuInfo').textContent=metalReady?candidate+' · Metal installed (runtime unverified) · 25% GPU reserve':'Metal unavailable. Run ./setup-engine.sh --metal; a dedicated eligible GPU is required.';if(!metalReady)$('backend').value='cpu';$('backend').options[1].disabled=!metalReady;$('gpuLayers').disabled=working||$('backend').value!=='metal';}$('telemetry').textContent=text;$('ram').textContent=value(text,'Additional memory planning ceiling');$('cpu').textContent=value(text,'CPU load (system sample)');$('disk').textContent=value(text,'Workspace disk available');$('thermal').textContent='Thermal: '+value(text,'Thermal state');$('diskstate').textContent=value(text,'Storage state');const st=value(text,'Resource state');$('state').textContent=st;$('state').className=st==='NORMAL'?'':st==='WARNING'?'warn':'critical';$('diskstate').className=value(text,'Storage state').startsWith('NORMAL')?'':'warn';
  const reserve=number(value(text,'Reserve policy'));if(reserve!==null){$('reserveLabel').textContent='Reserve: '+reserve+'%';if(previousReserve!==reserve){$('reserveInput').value=reserve;previousReserve=reserve;}}
  const next=number(value(text,'Suggested CPU workers'));if(next!==null&&next!==maxThreads){maxThreads=next;const old=$('threads').value;$('threads').replaceChildren();for(const n of [0,...Array.from({length:Math.min(1024,next)},(_,i)=>i+1)]){const o=document.createElement('option');o.value=n;o.textContent=n===0?'Auto ('+next+')':n;$('threads').appendChild(o);}if(+old<=next)$('threads').value=old;}
  const total=number(value(text,'Physical RAM')),available=number(value(text,'Additional memory planning ceiling'));
@@ -57,8 +63,36 @@ function status(text,full){
  if(st==='CRITICAL'&&working&&currentAction==='run')$('message').textContent='Low additional resource budget during inference. Consider stopping or closing unused apps.';
 }
 function perf(text){const lines=text.split('\n');for(const [id,key] of [['speed','eval time'],['prefill','prompt eval time']]){const line=lines.find(x=>x.includes('llama_perf_context_print:')&&x.split(':')[1].trim().startsWith(key+' ='));const m=line&&line.match(/([\d.]+) tokens per second/);if(m)$(id).textContent=m[1]+' tok/s';}const t=lines.find(x=>x.includes('llama_perf_context_print:')&&x.includes('total time'));const m=t&&t.match(/=\s*([\d.]+) ms/);if(m)$('elapsed').textContent=(+m[1]/1000).toFixed(2)+' s';}
+// Render a deliberately limited Markdown subset with DOM text nodes only.
+function inlineText(el,line){
+ const parts=line.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
+ for(const part of parts){if(part.startsWith('**')&&part.endsWith('**')&&part.length>4){const b=document.createElement('strong');b.textContent=part.slice(2,-2);el.appendChild(b);}else if(part.startsWith('`')&&part.endsWith('`')&&part.length>2){const c=document.createElement('code');c.textContent=part.slice(1,-1);el.appendChild(c);}else el.appendChild(document.createTextNode(part));}
+}
+function renderAnswer(text){
+ const el=$('answer');el.replaceChildren();let fence=null,code=[],list=null;
+ for(const line of text.split('\n')){
+  if(line.startsWith('```')){if(fence){const pre=document.createElement('pre'),c=document.createElement('code');c.textContent=code.join('\n');pre.appendChild(c);el.appendChild(pre);fence=null;code=[];}else{fence=true;list=null;}continue;}
+  if(fence){code.push(line);continue;}
+  if(!line.trim()){list=null;continue;}
+  const heading=line.match(/^#{1,6}\s+(.+)$/),item=line.match(/^[-*]\s+(.+)$/);
+  if(item){if(!list){list=document.createElement('ul');el.appendChild(list);}const li=document.createElement('li');inlineText(li,item[1]);list.appendChild(li);continue;}
+  list=null;const p=document.createElement(heading?'h3':'p');inlineText(p,heading?heading[1]:line);el.appendChild(p);
+ }
+ if(fence){const pre=document.createElement('pre');pre.textContent=code.join('\n');el.appendChild(pre);}
+}
+function finishStatus(data){
+ if(data.stopped)return 'Stopped by user.';
+ if(data.exit===2)return 'Resource check denied.';
+ if(data.exit!==0)return 'Inference failed (exit '+data.exit+'). Choose CPU if Metal failed.';
+ const gpu=data.log.match(/offloaded (\d+)\/(\d+) layers to GPU/i);
+ $('actualLayers').textContent=gpu?gpu[1]+'/'+gpu[2]:requestedLayers?'Unverified':'0';
+ if(requestedLayers&&(!gpu||+gpu[1]===0))return 'Finished, but GPU offload was not confirmed. Inspect technical logs.';
+ const count=data.log.match(/llama_perf_context_print:\s+eval time[^\n]*?\/\s*(\d+) runs/);
+ if(count&&+count[1]>=requestedTokens-1)return 'Output token limit likely reached.';
+ return 'Finished.';
+}
 function append(id,chunk){const el=$(id);el.textContent+=chunk;el.scrollTop=el.scrollHeight;}
-function reset(){answer='';logs='';$('answer').textContent='';$('log').textContent='';for(const id of ['speed','prefill','elapsed'])$(id).textContent='—';}
+function reset(){answer='';logs='';$('answer').textContent='';$('log').textContent='';for(const id of ['speed','prefill','elapsed','actualLayers'])$(id).textContent='—';}
 window.nativeReceive=function(data){
  if(data.type==='busy'){busy(true,data.action);$('message').textContent='';if(data.action==='run')reset();}
  else if(data.type==='models'){const old=$('model').value;$('workspace').textContent=data.workspace;$('model').replaceChildren();const items=data.items||[];if(!items.length){const o=document.createElement('option');o.value='';o.textContent='No local GGUF models';$('model').appendChild(o);}else for(const item of items){const o=document.createElement('option');o.value=item;o.textContent=item;$('model').appendChild(o);}if(items.includes(old))$('model').value=old;busy(working,currentAction);}
@@ -72,12 +106,14 @@ window.nativeReceive=function(data){
    if(data.action==='start'){if(data.exit===0)status(data.text,true);else{$('message').textContent='Hardware/startup error';$('log').textContent=data.log; $('logDetails').open=true;}}
    else if(data.action==='set-reserve'){$('message').textContent=data.exit===0?'Reserve saved.':data.log;post('telemetry');}
    else if(data.action==='inspect'){$('requirements').textContent=data.text+data.log;$('checkDetails').open=true;$('message').textContent=data.exit===0?'Admission estimate approved.':data.exit===2?'Resource check denied.':'Check failed.';}
-   else if(data.action==='run'){answer=data.text;logs=data.log;$('answer').textContent=answer||'No model output.';$('log').textContent=logs;perf(logs);$('message').textContent=data.stopped?'Stopped.':data.exit===0?'Finished.':data.exit===2?'Resource check denied.':'Inference failed (exit '+data.exit+').';if(data.exit!==0&&!data.stopped)$('logDetails').open=true;}
+   else if(data.action==='run'){answer=data.text;logs=data.log;renderAnswer(answer||'No model output.');$('log').textContent=logs;perf(logs);$('message').textContent=finishStatus(data);if(data.exit!==0&&!data.stopped)$('logDetails').open=true;}
    busy(false);
  }
 };
-$('refresh').onclick=()=>post('start');$('folder').onclick=()=>post('choose');$('scan').onclick=()=>post('models');$('inspect').onclick=()=>post('inspect',{model:$('model').value,context:+$('context').value});
-$('run').onclick=()=>{const p=$('prompt').value,context=+$('context').value,tokens=+$('tokens').value;if(new TextEncoder().encode(p).length+tokens+64>context){$('message').textContent='Increase context or shorten prompt/output limit.';return;}post('run',{model:$('model').value,prompt:p,context,tokens,threads:+$('threads').value});};
+$('refresh').onclick=()=>post('start');$('folder').onclick=()=>post('choose');$('scan').onclick=()=>post('models');$('inspect').onclick=()=>{const layers=getLayers();if(layers!==null)post('inspect',{model:$('model').value,context:+$('context').value,gpuLayers:layers});};
+function getLayers(){const n=$('backend').value==='cpu'?0:+$('gpuLayers').value;if(!Number.isInteger(n)||n<0||n>257||($('backend').value==='metal'&&n===0)){$('message').textContent='Enter 1–257 GPU layers (maximum depends on selected model).';return null;}return n;}
+$('backend').onchange=()=>busy(working,currentAction);
+$('run').onclick=()=>{const p=$('prompt').value,context=+$('context').value,tokens=+$('tokens').value;if(new TextEncoder().encode(p).length+tokens+64>context){$('message').textContent='Increase context or shorten prompt/output limit.';return;}const layers=getLayers(),seed=$('seed').value===''?null:+$('seed').value;if(layers===null)return;if(seed!==null&&(!Number.isInteger(seed)||seed<0||seed>4294967294)){$('message').textContent='Invalid seed.';return;}requestedLayers=layers;requestedTokens=tokens;post('run',{model:$('model').value,prompt:p,context,tokens,threads:+$('threads').value,gpuLayers:layers,seed});};
 $('stop').onclick=()=>{$('stop').disabled=true;post('stop');};
 $('applyReserve').onclick=()=>{const percent=+$('reserveInput').value;if(!Number.isInteger(percent)||percent<25||percent>90){$('message').textContent='Reserve must be between 25 and 90.';return;}post('set-reserve',{percent});};
 $('saveAnswer').onclick=()=>post('save',{kind:'answer',text:answer});$('saveLog').onclick=()=>post('save',{kind:'log',text:logs});

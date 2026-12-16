@@ -49,3 +49,8 @@ The controller is software, inspired by embedded feedback systems; it targets so
 ## V0.0.5 — operational log service
 
 Core and macOS GUI reuse one C++ logger module with zlib compression and POSIX interprocess locking. There are separate ACTIVITY and ERROR streams with local calendar year/month-year/day paths, daily catch-up compression, non-destructive handling of failures and no automatic retention deletion. GUI sessions propagate a request ID into CLI subprocesses. No raw inference data is written automatically. The answer stream gains a bounded prefix filter for known engine end markers. This is diagnostic logging, not an OS security boundary or an immutable audit trail.
+
+
+## V0.0.6 — experimental Metal
+
+A separate pinned engine worktree and build isolates Metal from the baseline CPU binary. The hardware adapter exposes Metal registry IDs; a pure conservative GPU planner selects the eligible dedicated GPU and caps its planning ceiling at 75% of the smaller known capacity/recommended working set. Core admission keeps the full host RAM estimate, and engine argument delivery uses execv (no shell). An explicit registry ID patch binds the experimental engine to the GPU chosen by core. No automatic fallback/replay; user can rerun CPU mode. GPU utilization, operator-level GPU validation, live adaptive scheduling and OS-enforced limits are not implemented. 
