@@ -1,0 +1,8 @@
+/build/
+/cmake-build-*/
+/NativeAI-data/
+/.idea/
+/.vscode/
+.DS_Store
+*.gguf
+/build-cmake/
