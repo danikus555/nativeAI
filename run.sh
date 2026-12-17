@@ -29,7 +29,7 @@ if [[ "${1:-}" == --test ]]; then
   TEST_MODE=1
   shift
   if [[ $# -ne 0 ]]; then echo 'Usage: ./run.sh --test' >&2; exit 1; fi
-  "$COMPILER" "${flags[@]}" "$ROOT/tests/budget_test.cpp" "$ROOT/src/budget.cpp" "$ROOT/src/pressure.cpp" "$ROOT/src/platform/posix.cpp" "${platform_sources[@]}" "${platform_flags[@]}" -o "$ROOT/build/budget_test"
+  "$COMPILER" "${flags[@]}" "$ROOT/tests/budget_test.cpp" "$ROOT/src/budget.cpp" "$ROOT/src/pressure.cpp" "$ROOT/src/platform/posix.cpp" "$ROOT/src/platform/common.cpp" "${platform_sources[@]}" "${platform_flags[@]}" -o "$ROOT/build/budget_test"
   "$ROOT/build/budget_test"
   "$COMPILER" "${flags[@]}" "$ROOT/tests/model_test.cpp" "$ROOT/src/model.cpp" -o "$ROOT/build/model_test"
   "$ROOT/build/model_test"
@@ -41,7 +41,7 @@ fi
 # No dependency downloads; compile with the local toolchain. Publish only a successful build.
 TMP="$(mktemp "$ROOT/build/nativeai.XXXXXX")"
 trap 'rm -f -- "$TMP"' EXIT
-"$COMPILER" "${flags[@]}" "$ROOT/src/main.cpp" "$ROOT/src/logger.cpp" "$ROOT/src/model.cpp" "$ROOT/src/budget.cpp" "$ROOT/src/workspace.cpp" "$ROOT/src/platform/posix.cpp" "$ROOT/src/pressure.cpp" "${platform_sources[@]}" "${platform_flags[@]}" -lz -o "$TMP"
+"$COMPILER" "${flags[@]}" "$ROOT/src/main.cpp" "$ROOT/src/logger.cpp" "$ROOT/src/model.cpp" "$ROOT/src/budget.cpp" "$ROOT/src/workspace.cpp" "$ROOT/src/platform/posix.cpp" "$ROOT/src/platform/common.cpp" "$ROOT/src/pressure.cpp" "${platform_sources[@]}" "${platform_flags[@]}" -lz -o "$TMP"
 mv -f -- "$TMP" "$ROOT/build/nativeai"
 if [[ "$TEST_MODE" == 1 ]]; then
   exec bash "$ROOT/tests/cli_test.sh" "$ROOT/build/nativeai"
