@@ -4,7 +4,7 @@ Status: development instructions for the next milestone (v0.0.7 design; not impl
 
 ## Mission and constraints
 
-NativeAI is an offline-first, hardware-adaptive local inference runtime for ordinary computers; the reference platform is Intel macOS Monterey, with Linux CLI compatibility. Preserve C++20 native core, Objective-C++ OS boundary, thin CLI, AppKit/WKWebView with local vanilla JS, and separate pinned CPU/experimental Metal engines. Do not introduce a cloud, database, Docker, Python runtime dependency, or a new framework without an ADR. Python in `docs/benchmark` is an optional offline reference tool, not a product dependency. Windows, Android and additional accelerators require adapters and physical validation. Do not claim hard real-time scheduling, hard RAM quotas, GPU isolation, or safety/security certification.
+NativeAI is an offline-first, hardware-adaptive local inference runtime for ordinary computers; the reference platform is Intel macOS Monterey, with Linux CLI compatibility. Preserve C++20 native core, Objective-C++ OS boundary, thin CLI, AppKit/WKWebView with local vanilla JS, and separate pinned CPU/experimental Metal engines. Do not introduce a cloud, database, Docker, Python runtime dependency, or a new framework without an ADR. The owner-approved optional Docker deployment and its container-only Python standard-library HTTP transport are recorded in docs/DOCKER.md; neither is a native runtime requirement. Python in `docs/benchmark` is an optional offline reference tool, not a product dependency. Windows, Android and additional accelerators require adapters and physical validation. Do not claim hard real-time scheduling, hard RAM quotas, GPU isolation, or safety/security certification.
 
 ## Mandatory engineering rules
 

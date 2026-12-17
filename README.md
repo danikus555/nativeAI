@@ -2,7 +2,19 @@
 
 Hardware-adaptive local AI runtime. Version **0.0.6 — experimental Metal backend, GPU admission and clean answer formatting**. v0.0.5 and v0.0.6 were physically exercised on the reference Intel Mac; Metal remains experimental.
 
-## Start on macOS or Linux
+## Start using Docker (Windows, macOS, Linux)
+
+If Docker Engine with Compose is already installed and running (Docker Desktop on Windows/macOS), run from this checkout:
+
+```sh
+docker compose up --build
+```
+
+Open [http://127.0.0.1:8765](http://127.0.0.1:8765). Put your trusted GGUF files into `models/` and refresh the catalogue. The first build downloads dependencies **inside the container**, not onto the host. No host CMake, C++ tools, Java, Python or vcpkg are needed. Subsequent launches: `docker compose up`. Stop with `docker compose down`.
+
+This optional **CPU-only container preview** uses the existing C++ core and HTML UI through a local REST adapter. Docker build and real inference in the image are not yet verified. See [Docker operation and limitations](docs/DOCKER.md). Native GPU inference remains a separate native execution option.
+
+## Start natively on macOS or Linux
 
 Open the cloned repository in Terminal, VS Code or IntelliJ IDEA and run:
 

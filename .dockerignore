@@ -1,0 +1,14 @@
+**
+!Dockerfile
+!CMakeLists.txt
+!src/
+!src/**
+!include/
+!include/**
+!tests/
+!tests/**
+!ui/
+!ui/index.html
+!docker/
+!docker/server.py
+!docker/web-bridge.js

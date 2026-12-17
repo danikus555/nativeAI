@@ -1,0 +1,23 @@
+services:
+  nativeai:
+    build: .
+    init: true
+    ports:
+      - "127.0.0.1:8765:8765"
+    volumes:
+      - workspace:/workspace
+      - ./models:/workspace/IN/MODELS:ro
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777,size=64m
+      - /run/nativeai:uid=10001,gid=10001,mode=0700,size=1m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 256
+    stop_grace_period: 15s
+    networks: [local]
+networks:
+  local:
+    internal: true
+volumes:
+  workspace:

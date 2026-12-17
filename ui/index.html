@@ -48,7 +48,7 @@
 const $=id=>document.getElementById(id);
 let working=false, currentAction='', answer='', logs='', previousReserve=null, maxThreads=0, metalReady=false, requestedLayers=0, requestedTokens=0;
 const cpuSeries=[],ramSeries=[];
-function post(action,extra={}){if(window.webkit?.messageHandlers?.nativeai)window.webkit.messageHandlers.nativeai.postMessage({action,...extra});else $('message').textContent='Native macOS bridge unavailable.';}
+function post(action,extra={}){if(window.webkit?.messageHandlers?.nativeai)window.webkit.messageHandlers.nativeai.postMessage({action,...extra});else if(window.nativeAIWebPost)window.nativeAIWebPost(action,extra);else $('message').textContent='Native macOS bridge unavailable.';}
 function busy(on,name=''){working=on;currentAction=on?name:'';$('busy').textContent=on?'Running '+name+'…':'Ready';for(const id of ['refresh','folder','scan','model','prompt','context','tokens','threads','backend','seed','reserveInput','applyReserve'])$(id).disabled=on;$('backend').options[1].disabled=!metalReady;$('gpuLayers').disabled=on||$('backend').value!=='metal';$('inspect').disabled=on||!$('model').value;$('run').disabled=on||!$('model').value||!$('prompt').value.trim();$('stop').disabled=!on||name!=='run';$('saveAnswer').disabled=on||!answer.length;$('saveLog').disabled=on||!logs.length;}
 function value(text,key){const line=text.split('\n').find(x=>x.startsWith(key+':'));return line?line.slice(key.length+1).trim():'—';}
 function number(s){const n=parseFloat(s);return Number.isFinite(n)?n:null;}

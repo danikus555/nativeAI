@@ -29,6 +29,16 @@ int main() {
     assert(nativeai::assess_resources(h,budget).pressure==Pressure::unknown);
     h.ram_available=3000; h.thermal="critical"; budget=nativeai::plan_budget(h,25);
     assert(!nativeai::assess_resources(h,budget,100).approved);
+    h.thermal="unknown"; h.ram_total=3200; h.execution_ram_cap=1000; h.ram_available=900;
+    budget=nativeai::plan_budget(h,25);
+    assert(budget.memory_bytes==650);
+    assert(nativeai::assess_resources(h,budget,650).approved);
+    assert(!nativeai::assess_resources(h,budget,651).approved);
+    h.ram_available=360; budget=nativeai::plan_budget(h,25);
+    assert(nativeai::assess_resources(h,budget).pressure==Pressure::normal);
+    h.ram_available=300; budget=nativeai::plan_budget(h,25);
+    assert(nativeai::assess_resources(h,budget).pressure==Pressure::warning);
+    h.execution_ram_cap.reset();
     nativeai::PressureFilter filter;
     assert(filter.update(Pressure::normal)==Pressure::normal);
     assert(filter.update(Pressure::critical)==Pressure::critical);

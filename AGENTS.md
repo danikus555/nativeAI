@@ -14,3 +14,5 @@ Read [context.md](context.md) first; it defines the project's engineering and as
 - Before each change inspect current branch, source and existing functionality; do not recreate already implemented components. Report actual commits, test results and blockers, not plans as completed work.
 
 - Portable archives are generated locally per OS/architecture, bundling verified local inference engine and redistributable dependencies; no model/user data. See docs/PACKAGING.md.
+
+- Optional Docker path approved by owner: `docker compose up --build` builds locally within Docker; `docker compose up` runs the existing image. Never require Docker for native execution; never install host dependencies implicitly. Keep Docker CPU-only until accelerator access and telemetry are verified. See docs/DOCKER.md.

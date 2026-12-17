@@ -59,6 +59,7 @@ static void print_hardware(const nativeai::Hardware& h) {
 }
 static void print_sample(const nativeai::Hardware& h,const nativeai::Budget& b) {
     show_bytes("Physical RAM",h.ram_total);
+    if(h.execution_ram_cap) show_bytes("Execution memory ceiling (cgroup)",h.execution_ram_cap);
     show_bytes("Free RAM",h.ram_free);
     show_bytes("Inactive RAM (not necessarily reclaimable)",h.ram_inactive);
     show_bytes("Wired RAM",h.ram_wired);

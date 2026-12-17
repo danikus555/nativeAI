@@ -38,3 +38,5 @@ Archives are written locally under dist/, with no overwrite, no Git upload and n
 Linux x86_64 Debian 13 development environment: `bash -n run.sh build.sh test.sh package.sh tests/launchers_test.sh` succeeded (individual syntax checks also run); `./test.sh` passed budget, model metadata/argv/GPU planner, UTF-8, logger/answer filter, CLI and relocated packaging fixture tests. Linux fixture archive bundled libgcc_s, libstdc++ and libz and passed SHA256 checks and startup in a path containing spaces; missing engine packaging and incomplete distribution startup correctly failed. The fixture archive was temporary, not a distributable inference product.
 
 No CMake, PowerShell, Windows/macOS target or real llama-cli build was available in this environment. Windows/macOS executables and archive tooling are implemented but unbuilt/unexecuted here; actual runtime, real engine and clean-machine verification remain open. No release or main merge performed.
+
+For an optional local Docker deployment without host build tools, see [Docker operations](DOCKER.md). This is separate from native portable archives.
