@@ -10,7 +10,7 @@ Open the cloned repository in Terminal, VS Code or IntelliJ IDEA and run:
 ./run.sh
 ```
 
-On an Intel Mac with macOS Monterey, the intended compiler is Apple Clang from the Command Line Tools. If they are not installed, run `xcode-select --install` once, complete the installation, then retry. Linux requires a C++20-capable compiler, Bash and zlib development headers (e.g. zlib1g-dev on Debian/Ubuntu). macOS uses the system SDK zlib. No Docker, CMake, JVM, Node.js, Python, cloud services or paid CI are required by the launcher. No tools or models are downloaded automatically. The launcher rebuilds from source and runs the CLI. CMake is required only for the optional external inference engine setup.
+For a source checkout, the first run builds locally if no executable exists; later runs use the cached executable. Use `./build.sh` after source updates and `./test.sh` for regression tests. On Windows x64 the equivalents are `build.cmd`, `test.cmd`, and `run.cmd` (PowerShell: `.\run.cmd`). End users of a complete portable archive do not need build tools. See [local build and packaging](docs/PACKAGING.md) for prerequisites, local archive creation, and limitations. No tools or models are downloaded automatically.
 
 ```bash
 ./run.sh start --workspace "$HOME/Documents/NativeAI"
@@ -56,7 +56,7 @@ See [architecture](docs/ARCHITECTURE.md), [AI engineering context](context.md), 
 
 ## Validation
 
-Linux: v0.0.4 launcher, budget, GGUF metadata, UTF-8 streaming, subprocess adapter and CLI tests executed in development; JavaScript syntax checked. macOS Monterey: v0.0.1/v0.0.2 tests and v0.0.3 GUI, llama.cpp build and real CPU inference passed on the first physical Intel Mac. One measured v0.0.3 decode rate was 23.39 tok/s (see reference platform). v0.0.4 GUI displayed a real CPU result at 23.13 tok/s on the reference Mac. v0.0.5 macOS GUI and seven CPU runs were physically validated by the user. v0.0.6 Metal build and execution were physically exercised by the operator on the reference Intel Mac; CPU was faster on the measured 1.5B model. See [engineering analysis](docs/analysys.doc). Windows, Android and Raspberry Pi-specific builds are future work. No safety certification is claimed.
+Linux: v0.0.4 launcher, budget, GGUF metadata, UTF-8 streaming, subprocess adapter and CLI tests executed in development; JavaScript syntax checked. macOS Monterey: v0.0.1/v0.0.2 tests and v0.0.3 GUI, llama.cpp build and real CPU inference passed on the first physical Intel Mac. One measured v0.0.3 decode rate was 23.39 tok/s (see reference platform). v0.0.4 GUI displayed a real CPU result at 23.13 tok/s on the reference Mac. v0.0.5 macOS GUI and seven CPU runs were physically validated by the user. v0.0.6 Metal build and execution were physically exercised by the operator on the reference Intel Mac; CPU was faster on the measured 1.5B model. See [engineering analysis](docs/analysys.doc). Windows source adapter and local launcher are under development and not physically validated; Android and Raspberry Pi-specific builds are future work. No safety certification is claimed.
 
 ## Resource advisory commands (v0.0.2)
 

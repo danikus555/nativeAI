@@ -111,3 +111,6 @@ The proposed OpenAPI 3.1 file is a contract, not shipped service. Explicit launc
 | H-06 | Lost child, locked resource, corrupted state | RAII, deadline, cancellation, atomic writes | fault injection and restart recovery |
 
 Residual risk remains open until controls and acceptance evidence are reviewed; project owner accepts residual noncritical risk, not the AI. No certification asserted. Implement in order: telemetry contracts/provider tests → calibration + recommendation policy → shared coordinator + OpenAPI/HTTP adapter → physical regression/independent review. No version release until acceptance gates pass.
+
+## Cross-platform distribution boundary (PR #9)
+Source build and tests are separate from packaging and execution. Portable consumer launchers resolve bundled executables relative to their own directory; no compiler fallback for incomplete bundles. CPU engine and app-local runtime dependencies are staged independently of the mutable workspace. See [ADR-PKG-01 and verification gates](PACKAGING.md). Windows and macOS packages require native target verification; API/GUI scope is unchanged.

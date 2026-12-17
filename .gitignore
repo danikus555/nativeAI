@@ -7,3 +7,7 @@
 *.gguf
 /build-cmake/
 /.deps/
+
+/build-windows/
+/dist/
+/build-engine-windows/

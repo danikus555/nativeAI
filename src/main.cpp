@@ -155,7 +155,11 @@ int main(int argc,char** argv) {
                     record(L::activity,"ADMISSION_DENIED",{{"command",cmd},{"backend","metal"}});
                     return 2;
                 }
+#ifdef _WIN32
+                throw std::runtime_error("Metal backend is macOS-only");
+#else
                 if(cmd=="run" && setenv("NATIVEAI_METAL_REGISTRY_ID",std::to_string(*metal.device->metal_registry_id).c_str(),1)!=0)throw std::runtime_error("cannot set Metal device selector");
+#endif
             }
             out<<"Admission estimate: PASS (advisory, not an OS quota)\n";
             record(L::activity,"ADMISSION_APPROVED",{{"command",cmd},{"estimated_bytes",std::to_string(*estimate)},{"context",std::to_string(context)}});
