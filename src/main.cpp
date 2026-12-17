@@ -3,7 +3,13 @@
 #include "nativeai/model.hpp"
 #include "nativeai/logger.hpp"
 #include "nativeai/gpu_plan.hpp"
+#ifdef _WIN32
+#include "nativeai/platform_io.hpp"
+static bool engine_executable(const char* p) { return nativeai::executable_file(p); }
+#else
 #include <unistd.h>
+static bool engine_executable(const char* p) { return access(p,X_OK)==0; }
+#endif
 #include <cstdlib>
 #include <charconv>
 #include <chrono>
@@ -144,7 +150,7 @@ int main(int argc,char** argv) {
                 out<<"Requested GPU layers: "<<layers<<"\n";
                 if(metal.device)out<<"Selected Metal GPU: "<<metal.device->name<<"\n";
                 show_bytes("Metal planning ceiling (25% reserve; not free VRAM)",metal.device?std::optional<U>(metal.budget):std::nullopt,out);
-                if(!metal.device||!estimate||*estimate>metal.budget||!engine||!*engine||!fs::is_regular_file(engine)||access(engine,X_OK)!=0||h.thermal=="serious"||h.thermal=="critical"){
+                if(!metal.device||!estimate||*estimate>metal.budget||!engine||!*engine||!fs::is_regular_file(engine)||!engine_executable(engine)||h.thermal=="serious"||h.thermal=="critical"){
                     out<<"Admission estimate: DENIED\nMetal unavailable, conservative GPU budget exceeded or thermal state unsafe. Build with ./setup-engine.sh --metal or choose CPU.\n";
                     record(L::activity,"ADMISSION_DENIED",{{"command",cmd},{"backend","metal"}});
                     return 2;
@@ -174,7 +180,7 @@ int main(int argc,char** argv) {
                 print_hardware(h);
                 auto metal=nativeai::plan_metal(h);
                 const char* engine=std::getenv("NATIVEAI_METAL_ENGINE");
-                std::cout<<"Metal engine: "<<(engine&&*engine&&fs::is_regular_file(engine)&&access(engine,X_OK)==0?"installed (not runtime validated)":"not installed")<<'\n';
+                std::cout<<"Metal engine: "<<(engine&&*engine&&fs::is_regular_file(engine)&&engine_executable(engine)?"installed (not runtime validated)":"not installed")<<'\n';
                 std::cout<<"Metal candidate: "<<(metal.device?metal.device->name:"no eligible dedicated device")<<'\n';
                 show_bytes("Metal planning ceiling (not free VRAM)",metal.device?std::optional<U>(metal.budget):std::nullopt);
             }
