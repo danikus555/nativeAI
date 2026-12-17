@@ -84,8 +84,10 @@ bool archive(const fs::path& source) {
         if(!ok||fsync(tmp.value)!=0)throw std::runtime_error("gzip write failed");
         if(link(temp.c_str(),dest.string().c_str())!=0)throw std::runtime_error("archive publish failed");
         // Persist the published archive before removing the source where supported.
+#ifndef _WIN32
         Fd dir(open(source.parent_path().string().c_str(),O_RDONLY|O_DIRECTORY|O_NOFOLLOW));
         if(fsync(dir.value)!=0 && errno!=EINVAL && errno!=ENOTSUP)throw std::runtime_error("archive sync failed");
+#endif
         if(unlink(source.string().c_str())!=0)throw std::runtime_error("archive cleanup failed");
         unlink(temp.c_str());
         return true;
