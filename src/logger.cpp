@@ -1,9 +1,13 @@
 #include "nativeai/logger.hpp"
 #include <zlib.h>
+#ifdef _WIN32
+#include "nativeai/windows_posix_log.hpp"
+#else
 #include <fcntl.h>
 #include <sys/file.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#endif
 #include <array>
 #include <cerrno>
 #include <stdexcept>
@@ -61,7 +65,7 @@ bool plain_dir(const fs::directory_entry& e){return fs::is_directory(e.symlink_s
 bool archive(const fs::path& source) {
     auto dest=source;dest+=".gz";
     if(fs::exists(fs::symlink_status(dest)))return false; // Never replace an existing archive.
-    Fd in(open(source.c_str(),O_RDONLY|O_NOFOLLOW|O_NONBLOCK));regular(in.value);
+    Fd in(open(source.string().c_str(),O_RDONLY|O_NOFOLLOW|O_NONBLOCK));regular(in.value);
     auto temp=(source.parent_path()/".archive.XXXXXX").string();
     Fd tmp(mkstemp(temp.data()));
     try {
@@ -78,11 +82,11 @@ bool archive(const fs::path& source) {
         }
         if(gzclose(gzip)!=Z_OK)ok=false;
         if(!ok||fsync(tmp.value)!=0)throw std::runtime_error("gzip write failed");
-        if(link(temp.c_str(),dest.c_str())!=0)throw std::runtime_error("archive publish failed");
+        if(link(temp.c_str(),dest.string().c_str())!=0)throw std::runtime_error("archive publish failed");
         // Persist the published archive before removing the source where supported.
-        Fd dir(open(source.parent_path().c_str(),O_RDONLY|O_DIRECTORY|O_NOFOLLOW));
+        Fd dir(open(source.parent_path().string().c_str(),O_RDONLY|O_DIRECTORY|O_NOFOLLOW));
         if(fsync(dir.value)!=0 && errno!=EINVAL && errno!=ENOTSUP)throw std::runtime_error("archive sync failed");
-        if(unlink(source.c_str())!=0)throw std::runtime_error("archive cleanup failed");
+        if(unlink(source.string().c_str())!=0)throw std::runtime_error("archive cleanup failed");
         unlink(temp.c_str());
         return true;
     } catch(...) {unlink(temp.c_str());throw;}
@@ -116,7 +120,7 @@ bool log_event(const fs::path& workspace,LogLevel level,std::string_view compone
         // Never create a workspace as a side effect of logging an invalid command.
         if(!fs::is_directory(workspace/"LOGS"))return false;
         auto logs=workspace/"LOGS";safe_dir(logs);
-        Fd lock(open((logs/".rotation.lock").c_str(),O_RDWR|O_CREAT|O_NOFOLLOW|O_NONBLOCK,0600));regular(lock.value);
+        Fd lock(open((logs/".rotation.lock").string().c_str(),O_RDWR|O_CREAT|O_NOFOLLOW|O_NONBLOCK,0600));regular(lock.value);
         while(flock(lock.value,LOCK_EX)!=0){if(errno!=EINTR)throw std::runtime_error("log lock failed");}
         std::tm tm{};if(!localtime_r(&now,&tm))return false;
         auto today=date(tm,"%Y%m%d");char previous[8]{};
@@ -129,7 +133,7 @@ bool log_event(const fs::path& workspace,LogLevel level,std::string_view compone
         }
         auto dir=logs/(level==LogLevel::error?"ERROR":"ACTIVITY")/date(tm,"%Y")/date(tm,"%m%Y");safe_dir(dir);
         auto path=dir/(date(tm,"%d%m%Y")+".log");
-        Fd out(open(path.c_str(),O_WRONLY|O_APPEND|O_CREAT|O_NOFOLLOW|O_NONBLOCK,0600));regular(out.value);
+        Fd out(open(path.string().c_str(),O_WRONLY|O_APPEND|O_CREAT|O_NOFOLLOW|O_NONBLOCK,0600));regular(out.value);
         const auto fallback=std::to_string(now)+"-"+std::to_string(getpid());
         auto sid=identifier(session,"NATIVEAI_SESSION_ID",fallback);
         auto rid=identifier(request,"NATIVEAI_REQUEST_ID",fallback);
