@@ -1,0 +1,45 @@
+#include "nativeai/platform_io.hpp"
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#include <process.h>
+#include <stdexcept>
+#include <limits>
+namespace nativeai {
+namespace fs=std::filesystem;
+bool executable_file(const fs::path& p) { return fs::is_regular_file(p) && p.extension()==L".exe"; }
+void atomic_replace(const fs::path& p,const std::string& data) {
+    if(data.size()>std::numeric_limits<DWORD>::max()) throw std::runtime_error("settings too large");
+    auto tmp=p; tmp+=L".tmp-"+std::to_wstring(GetCurrentProcessId())+L"-"+std::to_wstring(GetTickCount64());
+    HANDLE h=CreateFileW(tmp.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
+    if(h==INVALID_HANDLE_VALUE) throw std::runtime_error("temporary settings creation failed");
+    DWORD n=0; bool ok=WriteFile(h,data.data(),static_cast<DWORD>(data.size()),&n,nullptr)&&n==data.size()&&FlushFileBuffers(h);
+    if(!CloseHandle(h))ok=false;
+    if(ok)ok=MoveFileExW(tmp.c_str(),p.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)!=0;
+    if(!ok){DeleteFileW(tmp.c_str());throw std::runtime_error("settings update failed");}
+}
+static std::wstring wide(const std::string& s) {
+    if(s.empty())return {};
+    int n=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,s.data(),static_cast<int>(s.size()),nullptr,0);
+    if(n<=0)throw std::runtime_error("invalid UTF-8 argument");
+    std::wstring w(n,L'\0');
+    if(!MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,s.data(),static_cast<int>(s.size()),w.data(),n))throw std::runtime_error("argument conversion failed");
+    return w;
+}
+static std::wstring quote(const std::wstring& s) {
+    std::wstring out=L"\""; size_t slashes=0;
+    for(wchar_t c:s){if(c==L'\\'){++slashes;continue;} if(c==L'"')out.append(slashes*2+1,L'\\');else out.append(slashes,L'\\');slashes=0;out+=c;}
+    out.append(slashes*2,L'\\');return out+L'"';
+}
+int launch_engine(const fs::path& engine,std::vector<std::string>& args) {
+    std::wstring cmd=quote(engine.wstring());
+    for(size_t i=1;i<args.size();++i){cmd+=L' ';cmd+=quote(wide(args[i]));}
+    if(cmd.size()>=32767)throw std::runtime_error("engine command too long");
+    STARTUPINFOW si{};si.cb=sizeof(si);PROCESS_INFORMATION pi{};
+    if(!CreateProcessW(engine.c_str(),cmd.data(),nullptr,nullptr,FALSE,0,nullptr,nullptr,&si,&pi))throw std::runtime_error("engine launch failed");
+    CloseHandle(pi.hThread);
+    DWORD code=1;
+    if(WaitForSingleObject(pi.hProcess,INFINITE)==WAIT_OBJECT_0)GetExitCodeProcess(pi.hProcess,&code);
+    CloseHandle(pi.hProcess);return code==0?0:1;
+}
+}
