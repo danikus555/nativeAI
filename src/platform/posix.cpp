@@ -9,6 +9,9 @@
 #include <sstream>
 #include <sys/statvfs.h>
 #include <sys/utsname.h>
+#ifndef __APPLE__
+#include <sched.h>
+#endif
 #include <thread>
 #include <unistd.h>
 #ifdef __APPLE__
@@ -18,13 +21,6 @@
 namespace nativeai {
 namespace fs = std::filesystem;
 using U = std::uint64_t;
-std::optional<U> estimate_macos_available(U total, U free, U internal, U wired, U compressed) {
-    if (!total || free > total || internal > total || wired > total || compressed > total) return {};
-    // Proxy for reclaimable RAM: do not count speculative pages twice, nor add
-    // all inactive pages (which can include anonymous memory). No purgeable credit.
-    if (internal > total-wired || compressed > total-wired-internal) return free;
-    return std::max(free, total-wired-internal-compressed);
-}
 static std::optional<U> mul(U a, U b) {
     if (b && a > std::numeric_limits<U>::max()/b) return {};
     return a*b;
@@ -62,6 +58,39 @@ static std::optional<std::array<U,4>> cpu_ticks() {
 }
 static std::string read_text(const fs::path& path) {
     std::ifstream in(path); std::string s; std::getline(in,s); return s;
+}
+// Docker normally exposes its own cgroup as the root of this mount. On a
+// native host this is an additional conservative cap, not proof of all nested limits.
+static void linux_execution_limits(Hardware& h) {
+    cpu_set_t affinity;
+    CPU_ZERO(&affinity);
+    if (sched_getaffinity(0,sizeof(affinity),&affinity)==0) {
+        const unsigned n=static_cast<unsigned>(CPU_COUNT(&affinity));
+        if(n) h.logical_cores=h.logical_cores?std::min(h.logical_cores,n):n;
+    }
+    auto cap_cpu=[&](U quota,U period) {
+        if(quota && period) {
+            U n=std::max<U>(1,quota/period);
+            if(h.logical_cores) h.logical_cores=static_cast<unsigned>(std::min<U>(h.logical_cores,n));
+        }
+    };
+    { std::ifstream in("/sys/fs/cgroup/cpu.max"); U quota=0,period=0;
+      if(in>>quota>>period) cap_cpu(quota,period); }
+    { std::ifstream q("/sys/fs/cgroup/cpu/cpu.cfs_quota_us"),p("/sys/fs/cgroup/cpu/cpu.cfs_period_us");
+      long long quota=0; U period=0;
+      if(q>>quota && p>>period && quota>0) cap_cpu(static_cast<U>(quota),period); }
+    auto cap_mem=[&](const char* max_path,const char* usage_path) {
+        std::ifstream limit(max_path),usage(usage_path); U cap=0,used=0;
+        if(!(limit>>cap) || !cap || !(usage>>used) || !h.ram_total || cap>=*h.ram_total) return;
+        h.execution_ram_cap=h.execution_ram_cap?std::min(*h.execution_ram_cap,cap):cap;
+        const U remainder=used<cap?cap-used:0;
+        if(h.ram_available) h.ram_available=std::min(*h.ram_available,remainder);
+        else h.ram_available=remainder;
+        h.ram_free.reset(); h.ram_inactive.reset(); h.swap_used.reset();
+        h.available_source="Conservative cgroup limit minus current usage (capped by MemAvailable)";
+    };
+    cap_mem("/sys/fs/cgroup/memory.max","/sys/fs/cgroup/memory.current");
+    cap_mem("/sys/fs/cgroup/memory/memory.limit_in_bytes","/sys/fs/cgroup/memory/memory.usage_in_bytes");
 }
 static void linux_gpus(Hardware& h) {
     std::error_code ec;
@@ -137,6 +166,7 @@ Hardware detect_hardware(const std::string& workspace, bool discover_gpus) {
         if(line.rfind("core id",0)==0) core=line.substr(pos+1);
     }
     flush(); if(!cores.empty()) h.physical_cores=static_cast<unsigned>(cores.size());
+    linux_execution_limits(h);
     if(discover_gpus) linux_gpus(h);
 #endif
     struct statvfs disk{};

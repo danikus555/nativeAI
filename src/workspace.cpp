@@ -4,7 +4,11 @@
 #include <fstream>
 #include <stdexcept>
 #include <string>
+#ifdef _WIN32
+#include "nativeai/platform_io.hpp"
+#else
 #include <unistd.h>
+#endif
 #include <cerrno>
 namespace fs = std::filesystem;
 namespace nativeai {
@@ -69,6 +73,9 @@ void save_reserve(const fs::path& root, unsigned reserve) {
         contents+=line+"\n";
     }
     if(in.bad())throw std::runtime_error("cannot read settings for update");
+#ifdef _WIN32
+    reject_symlinks(path); atomic_replace(path,contents);
+#else
     auto temp=(path.parent_path()/".settings.XXXXXX").string();
     int fd=mkstemp(temp.data());
     if(fd<0)throw std::runtime_error("cannot create temporary settings");
@@ -82,6 +89,7 @@ void save_reserve(const fs::path& root, unsigned reserve) {
     if(close(fd)!=0)ok=false;
     if(!ok){unlink(temp.c_str());throw std::runtime_error("cannot save settings");}
     try {reject_symlinks(path);fs::rename(temp,path);}catch(...){unlink(temp.c_str());throw;}
+#endif
 }
 void list_models(const fs::path& root, std::ostream& out) {
     const auto dir = root / "IN" / "MODELS";

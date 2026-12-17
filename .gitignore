@@ -7,3 +7,11 @@
 *.gguf
 /build-cmake/
 /.deps/
+
+/build-windows/
+/dist/
+/build-engine-windows/
+
+/models/*
+!/models/README.md
+__pycache__/

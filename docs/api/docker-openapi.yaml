@@ -1,0 +1,73 @@
+openapi: 3.1.0
+info:
+  title: NativeAI Docker local transport
+  version: 0.1.0
+  description: Private single-owner CPU preview. The full planned contract is in openapi.yaml.
+servers:
+  - url: http://127.0.0.1:8765/v1
+security:
+  - bearerAuth: []
+  - localCookie: []
+paths:
+  /health:
+    get:
+      responses:
+        '200': {description: Ready and CPU backend selected}
+        '401': {description: Authentication required}
+  /models:
+    get:
+      responses:
+        '200': {description: Bounded catalogue of opaque IDs and names}
+  /status:
+    get:
+      responses:
+        '200': {description: Bounded native CLI status result}
+  /telemetry:
+    get:
+      responses:
+        '200': {description: Bounded native CLI sample; not the planned typed schema}
+  /inspect:
+    post:
+      responses:
+        '200': {description: Native CLI admission estimate and exit code}
+  /reserve:
+    post:
+      responses:
+        '200': {description: Native reserve update result}
+        '409': {description: Inference running}
+  /inferences:
+    post:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [model_id, prompt]
+              properties:
+                model_id: {type: string}
+                prompt: {type: string, maxLength: 4000}
+                context: {type: integer, minimum: 128, maximum: 8192}
+                max_output_tokens: {type: integer, minimum: 1, maximum: 2048}
+                threads: {type: integer, minimum: 1, maximum: 1024}
+                seed: {type: integer, minimum: 0, maximum: 4294967294}
+      responses:
+        '202': {description: Accepted job ID; native admission occurs in child}
+        '409': {description: Single inference already running}
+        '413': {description: Body over 16384 bytes}
+        '422': {description: Invalid input}
+  /jobs/{job_id}:
+    parameters:
+      - {name: job_id, in: path, required: true, schema: {type: string}}
+    get:
+      responses:
+        '200': {description: Bounded output and diagnostics snapshot; terminal result includes exit and reason}
+        '404': {description: Unknown job}
+    delete:
+      responses:
+        '202': {description: Cancellation requested}
+components:
+  securitySchemes:
+    bearerAuth: {type: http, scheme: bearer}
+    localCookie: {type: apiKey, in: cookie, name: nativeai}

@@ -3,7 +3,13 @@
 #include "nativeai/model.hpp"
 #include "nativeai/logger.hpp"
 #include "nativeai/gpu_plan.hpp"
+#ifdef _WIN32
+#include "nativeai/platform_io.hpp"
+static bool engine_executable(const char* p) { return nativeai::executable_file(p); }
+#else
 #include <unistd.h>
+static bool engine_executable(const char* p) { return access(p,X_OK)==0; }
+#endif
 #include <cstdlib>
 #include <charconv>
 #include <chrono>
@@ -53,6 +59,7 @@ static void print_hardware(const nativeai::Hardware& h) {
 }
 static void print_sample(const nativeai::Hardware& h,const nativeai::Budget& b) {
     show_bytes("Physical RAM",h.ram_total);
+    if(h.execution_ram_cap) show_bytes("Execution memory ceiling (cgroup)",h.execution_ram_cap);
     show_bytes("Free RAM",h.ram_free);
     show_bytes("Inactive RAM (not necessarily reclaimable)",h.ram_inactive);
     show_bytes("Wired RAM",h.ram_wired);
@@ -144,12 +151,16 @@ int main(int argc,char** argv) {
                 out<<"Requested GPU layers: "<<layers<<"\n";
                 if(metal.device)out<<"Selected Metal GPU: "<<metal.device->name<<"\n";
                 show_bytes("Metal planning ceiling (25% reserve; not free VRAM)",metal.device?std::optional<U>(metal.budget):std::nullopt,out);
-                if(!metal.device||!estimate||*estimate>metal.budget||!engine||!*engine||!fs::is_regular_file(engine)||access(engine,X_OK)!=0||h.thermal=="serious"||h.thermal=="critical"){
+                if(!metal.device||!estimate||*estimate>metal.budget||!engine||!*engine||!fs::is_regular_file(engine)||!engine_executable(engine)||h.thermal=="serious"||h.thermal=="critical"){
                     out<<"Admission estimate: DENIED\nMetal unavailable, conservative GPU budget exceeded or thermal state unsafe. Build with ./setup-engine.sh --metal or choose CPU.\n";
                     record(L::activity,"ADMISSION_DENIED",{{"command",cmd},{"backend","metal"}});
                     return 2;
                 }
+#ifdef _WIN32
+                throw std::runtime_error("Metal backend is macOS-only");
+#else
                 if(cmd=="run" && setenv("NATIVEAI_METAL_REGISTRY_ID",std::to_string(*metal.device->metal_registry_id).c_str(),1)!=0)throw std::runtime_error("cannot set Metal device selector");
+#endif
             }
             out<<"Admission estimate: PASS (advisory, not an OS quota)\n";
             record(L::activity,"ADMISSION_APPROVED",{{"command",cmd},{"estimated_bytes",std::to_string(*estimate)},{"context",std::to_string(context)}});
@@ -174,7 +185,7 @@ int main(int argc,char** argv) {
                 print_hardware(h);
                 auto metal=nativeai::plan_metal(h);
                 const char* engine=std::getenv("NATIVEAI_METAL_ENGINE");
-                std::cout<<"Metal engine: "<<(engine&&*engine&&fs::is_regular_file(engine)&&access(engine,X_OK)==0?"installed (not runtime validated)":"not installed")<<'\n';
+                std::cout<<"Metal engine: "<<(engine&&*engine&&fs::is_regular_file(engine)&&engine_executable(engine)?"installed (not runtime validated)":"not installed")<<'\n';
                 std::cout<<"Metal candidate: "<<(metal.device?metal.device->name:"no eligible dedicated device")<<'\n';
                 show_bytes("Metal planning ceiling (not free VRAM)",metal.device?std::optional<U>(metal.budget):std::nullopt);
             }
