@@ -35,8 +35,15 @@ int launch_engine(const fs::path& engine,std::vector<std::string>& args) {
     std::wstring cmd=quote(engine.wstring());
     for(size_t i=1;i<args.size();++i){cmd+=L' ';cmd+=quote(wide(args[i]));}
     if(cmd.size()>=32767)throw std::runtime_error("engine command too long");
+    // Pass this process's standard handles (console or the pipes of the local
+    // web service) to the engine explicitly. Without a console of our own
+    // (service child), keep the engine windowless too.
     STARTUPINFOW si{};si.cb=sizeof(si);PROCESS_INFORMATION pi{};
-    if(!CreateProcessW(engine.c_str(),cmd.data(),nullptr,nullptr,FALSE,0,nullptr,nullptr,&si,&pi))throw std::runtime_error("engine launch failed");
+    si.dwFlags=STARTF_USESTDHANDLES;
+    si.hStdInput=GetStdHandle(STD_INPUT_HANDLE);si.hStdOutput=GetStdHandle(STD_OUTPUT_HANDLE);si.hStdError=GetStdHandle(STD_ERROR_HANDLE);
+    for(HANDLE h:{si.hStdInput,si.hStdOutput,si.hStdError})if(h&&h!=INVALID_HANDLE_VALUE)SetHandleInformation(h,HANDLE_FLAG_INHERIT,HANDLE_FLAG_INHERIT);
+    const DWORD flags=GetConsoleWindow()?0:CREATE_NO_WINDOW;
+    if(!CreateProcessW(engine.c_str(),cmd.data(),nullptr,nullptr,TRUE,flags,nullptr,nullptr,&si,&pi))throw std::runtime_error("engine launch failed");
     CloseHandle(pi.hThread);
     DWORD code=1;
     if(WaitForSingleObject(pi.hProcess,INFINITE)==WAIT_OBJECT_0)GetExitCodeProcess(pi.hProcess,&code);
