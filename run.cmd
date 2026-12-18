@@ -22,11 +22,17 @@ set "NATIVEAI_METAL_ENGINE="
 if not exist "%BIN%" goto incomplete
 if not exist "%NATIVEAI_ENGINE%" goto incomplete
 :launch
-if /I "%~1"=="gui" (
-  echo GUI is currently macOS-only; use CLI. 1>&2
-  exit /b 1
-)
+if /I "%~1"=="gui" goto web
+if /I "%~1"=="web" goto web
 "%BIN%" %*
+exit /b %errorlevel%
+:web
+if not "%~2"=="" (
+  echo Usage: run.cmd gui 1>&2
+  exit /b 2
+)
+rem Same HTML UI in the default browser, served by the native C++ core on 127.0.0.1 only.
+"%BIN%" serve --open yes --workspace "%CD%\NativeAI-data"
 exit /b %errorlevel%
 :incomplete
 echo Incomplete portable package; extract a complete archive. 1>&2

@@ -9,10 +9,10 @@ cp "$ROOT/run.sh" "$ROOT/package.sh" "$ROOT/README.md" "$TMP/source/"
 mkdir "$TMP/source/docs"
 cp "$ROOT/docs/PACKAGING.md" "$TMP/source/docs/"
 cp "$ROOT/build/nativeai" "$TMP/source/build/"
+mkdir "$TMP/source/ui"
+cp "$ROOT/ui/index.html" "$ROOT/ui/web-bridge.js" "$TMP/source/ui/"
 if [[ "$(uname -s)" == Darwin ]]; then
   cp "$ROOT/build/nativeai-gui" "$TMP/source/build/"
-  mkdir "$TMP/source/ui"
-  cp "$ROOT/ui/index.html" "$TMP/source/ui/"
 fi
 printf 'fixture only\n' > "$TMP/notices/LICENSE"
 cat > "$TMP/engine.cpp" <<'CPP'
@@ -37,6 +37,17 @@ PKG=("$TMP/relocated path"/NativeAI-*)
   test ! -e test.sh
   ./run.sh start --workspace "$TMP/runtime space" | grep -F 'Reserve policy: 25%'
   if ./run.sh --test; then echo 'Portable developer test unexpectedly accepted' >&2; exit 1; fi
+  # Packaged web service finds its UI relative to bin/ and serves it on loopback.
+  ./bin/nativeai serve --port 0 --open no --workspace "$TMP/web space" > "$TMP/serve.out" 2>&1 &
+  SERVE=$!
+  for _ in $(seq 1 50); do grep -q 'ready at' "$TMP/serve.out" && break; sleep 0.1; done
+  PORT="$(sed -n 's#.*http://127.0.0.1:\([0-9]*\)/.*#\1#p' "$TMP/serve.out")"
+  [[ -n "$PORT" ]] || { cat "$TMP/serve.out" >&2; kill "$SERVE"; exit 1; }
+  if command -v curl >/dev/null 2>&1; then
+    curl -fsS -H "Host: 127.0.0.1:$PORT" "http://127.0.0.1:$PORT/" | grep -Fq '/web-bridge.js'
+  fi
+  kill -INT "$SERVE"; wait "$SERVE"
+  test ! -e "$TMP/web space/SETTINGS/api-token"
   rm engine/llama-cli
   if ./run.sh --version; then echo 'Incomplete package accepted' >&2; exit 1; fi
 )

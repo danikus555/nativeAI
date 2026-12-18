@@ -28,6 +28,10 @@ try {
     Copy-Item -LiteralPath $native -Destination (Join-Path $bin 'nativeai.exe')
     Copy-Item -LiteralPath $Engine -Destination (Join-Path $bin 'llama-cli.exe')
     Copy-Item -LiteralPath (Join-Path $root 'run.cmd') -Destination $pkg
+    $ui = Join-Path $pkg 'ui'
+    New-Item -ItemType Directory -Path $ui | Out-Null
+    Copy-Item -LiteralPath (Join-Path $root 'ui\index.html') -Destination $ui
+    Copy-Item -LiteralPath (Join-Path $root 'ui\web-bridge.js') -Destination $ui
     Copy-Item -LiteralPath (Join-Path $root 'README.md') -Destination $pkg
     Copy-Item -LiteralPath (Join-Path $root 'docs\PACKAGING.md') -Destination $pkg
     Copy-Item -LiteralPath $Notices -Destination (Join-Path $pkg 'notices') -Recurse

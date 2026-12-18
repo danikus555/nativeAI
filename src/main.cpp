@@ -3,6 +3,7 @@
 #include "nativeai/model.hpp"
 #include "nativeai/logger.hpp"
 #include "nativeai/gpu_plan.hpp"
+#include "nativeai/server.hpp"
 #ifdef _WIN32
 #include "nativeai/platform_io.hpp"
 static bool engine_executable(const char* p) { return nativeai::executable_file(p); }
@@ -34,7 +35,7 @@ static U parse_positive(const std::string& value,U max) {
     return n;
 }
 static void help() {
-    std::cout<<"NativeAI 0.0.6\nUsage: nativeai [start|status|telemetry|models|check|watch|inspect|run|set-reserve|--help|--version] [--workspace PATH]\n"
+    std::cout<<"NativeAI 0.0.6\nUsage: nativeai [start|status|telemetry|models|check|watch|inspect|run|set-reserve|serve|--help|--version] [--workspace PATH]\n"
     "start    Initialize workspace and show diagnostics (default)\n"
     "status   Show hardware, telemetry and estimated budget\n"
     "models   List .gguf candidate files without loading them\n"
@@ -43,7 +44,8 @@ static void help() {
     "inspect  --model FILE: inspect GGUF header / estimate memory\n"
     "run      --model FILE --prompt TEXT [--context N] [--tokens N] [--threads N]: run local inference [--gpu-layers N] [--seed N]; 0 = CPU\n"
     "telemetry   Sample counters without GPU rediscovery\n"
-    "set-reserve --percent N: save memory reserve (25..90)\n";
+    "set-reserve --percent N: save memory reserve (25..90)\n"
+    "serve    [--port N] [--open yes|no]: local web UI and API on http://127.0.0.1:N (default 8765), Ctrl-C to stop\n";
 }
 static void print_hardware(const nativeai::Hardware& h) {
     std::cout<<"OS: "<<h.os<<"\nArchitecture: "<<h.architecture<<"\nCPU: "<<(h.cpu.empty()?"unavailable":h.cpu)<<"\nPhysical CPU cores: ";
@@ -93,6 +95,21 @@ int main(int argc,char** argv) {
         if(i<argc && std::string(argv[i])!="--workspace") cmd=argv[i++];
         if(cmd=="--help" && i==argc){help();return 0;}
         if(cmd=="--version" && i==argc){std::cout<<"0.0.6\n";return 0;}
+        if(cmd=="serve") {
+            nativeai::ServeOptions options; options.workspace=root;
+            bool got_root=false,got_port=false,got_cli=false;
+            while(i<argc) {
+                std::string flag=argv[i++];
+                if(i==argc) throw std::runtime_error("missing option value");
+                std::string value=argv[i++];
+                if(flag=="--workspace" && !got_root && !value.empty()) {options.workspace=value;got_root=true;}
+                else if(flag=="--port" && !got_port) {options.port=value=="0"?0:static_cast<std::uint16_t>(parse_positive(value,65535));got_port=true;}
+                else if(flag=="--cli" && !got_cli && !value.empty()) {options.cli=value;got_cli=true;} // test fixture hook
+                else if(flag=="--open" && (value=="yes"||value=="no")) options.open_browser=value=="yes";
+                else throw std::runtime_error("unexpected or duplicate option");
+            }
+            return nativeai::serve(options);
+        }
         if(cmd!="start" && cmd!="status" && cmd!="models" && cmd!="check" && cmd!="watch" && cmd!="inspect" && cmd!="run" && cmd!="telemetry" && cmd!="set-reserve") throw std::runtime_error("unknown command; use --help");
         bool explicit_root=false,explicit_samples=false;
         U samples=5; std::optional<U> required; std::string model,prompt; unsigned context=1024,tokens=128; bool got_context=false,got_tokens=false; std::optional<unsigned> threads,percent,gpu_layers,seed;

@@ -14,6 +14,18 @@ Open [http://127.0.0.1:8765](http://127.0.0.1:8765). Put your trusted GGUF files
 
 This optional **CPU-only container preview** uses the existing C++ core and HTML UI through a local REST adapter. Docker build and real inference in the image are not yet verified. See [Docker operation and limitations](docs/DOCKER.md). Native GPU inference remains a separate native execution option.
 
+## Browser UI on Windows, Linux and macOS (native, v0.0.7 preview)
+
+The C++ core now serves the same HTML/CSS/JS interface itself. No Python, Docker, Node or browser framework is needed.
+
+```bash
+./run.sh web          # macOS or Linux: opens http://127.0.0.1:8765/ in the default browser
+run.cmd gui           # Windows: same interface in the default browser
+./build/nativeai serve --port 8765 --open no   # service only
+```
+
+The service binds to 127.0.0.1 only. The browser receives an HttpOnly, SameSite=Strict cookie; other local programs can use the bearer token written to `SETTINGS/api-token` in the workspace (user-only permissions, new on every start, deleted on exit). Foreign Host, Origin and cross-site requests are rejected. One inference runs at a time and can be cancelled; on Windows the child runs in a job object, on POSIX in its own process group, so cancellation and Ctrl-C leave no orphaned processes. The API is the one documented in [docs/api/docker-openapi.yaml](docs/api/docker-openapi.yaml), with `transport: "native"` in `/v1/health`. Every action still runs the same NativeAI CLI command, so admission and policy are unchanged. Internal-network access, TLS and a persistent engine are not implemented yet. Linux tests pass (including ASan and TSan runs); the Windows build is compile- and link-checked with MinGW but not yet run on a physical Windows machine; macOS is not yet tested.
+
 ## Start natively on macOS or Linux
 
 Open the cloned repository in Terminal, VS Code or IntelliJ IDEA and run:
