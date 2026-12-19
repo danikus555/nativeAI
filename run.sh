@@ -17,6 +17,8 @@ if ! command -v "$COMPILER" >/dev/null 2>&1; then
   exit 1
 fi
 mkdir -p "$ROOT/build"
+# shellcheck source=scripts/macos-sdk.sh
+source "$ROOT/scripts/macos-sdk.sh"; nativeai_pick_macos_sdk "$COMPILER"
 flags=(-std=c++20 -O2 -Wall -Wextra -Wpedantic -pthread -I"$ROOT/include")
 platform_sources=()
 platform_flags=()
