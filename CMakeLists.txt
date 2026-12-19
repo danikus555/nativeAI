@@ -12,7 +12,7 @@ add_library(nativeai_core STATIC src/logger.cpp src/budget.cpp src/model.cpp src
     src/server.cpp src/json_lite.cpp src/sha256.cpp)
 if(WIN32)
     target_sources(nativeai_core PRIVATE src/platform/windows.cpp src/platform/windows_io.cpp src/platform/windows_service.cpp)
-    target_link_libraries(nativeai_core PUBLIC dxgi ws2_32 bcrypt)
+    target_link_libraries(nativeai_core PUBLIC dxgi ws2_32 bcrypt shell32)
 else()
     target_sources(nativeai_core PRIVATE src/platform/posix.cpp src/platform/posix_service.cpp)
 endif()

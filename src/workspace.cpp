@@ -73,6 +73,7 @@ void save_reserve(const fs::path& root, unsigned reserve) {
         contents+=line+"\n";
     }
     if(in.bad())throw std::runtime_error("cannot read settings for update");
+    in.close(); // Windows cannot replace a file that is still open
 #ifdef _WIN32
     reject_symlinks(path); atomic_replace(path,contents);
 #else

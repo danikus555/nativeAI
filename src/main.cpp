@@ -5,6 +5,11 @@
 #include "nativeai/gpu_plan.hpp"
 #include "nativeai/server.hpp"
 #ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <shellapi.h>
 #include "nativeai/platform_io.hpp"
 static bool engine_executable(const char* p) { return nativeai::executable_file(p); }
 #else
@@ -82,7 +87,30 @@ static void print_sample(const nativeai::Hardware& h,const nativeai::Budget& b) 
     std::cout<<"\nThermal state: "<<h.thermal<<"\nReserve policy: "<<b.reserve_percent<<"%\nSuggested CPU workers: "<<b.suggested_workers<<'\n';
     show_bytes("Additional memory planning ceiling",b.memory_bytes);
 }
+#ifdef _WIN32
+// MinGW/MSVC deliver argv in the ANSI code page, which loses non-English prompts.
+// Rebuild it as UTF-8 from the wide command line.
+static std::vector<std::string> g_utf8_args;
+static std::vector<char*> g_utf8_argv;
+static void utf8_argv(int& argc,char**& argv) {
+    int n=0; LPWSTR* w=CommandLineToArgvW(GetCommandLineW(),&n);
+    if(!w)return;
+    for(int i=0;i<n;++i) {
+        int len=WideCharToMultiByte(CP_UTF8,0,w[i],-1,nullptr,0,nullptr,nullptr);
+        std::string s(len>0?len-1:0,'\0');
+        if(len>1)WideCharToMultiByte(CP_UTF8,0,w[i],-1,s.data(),len,nullptr,nullptr);
+        g_utf8_args.push_back(std::move(s));
+    }
+    LocalFree(w);
+    for(auto& a:g_utf8_args)g_utf8_argv.push_back(a.data());
+    g_utf8_argv.push_back(nullptr);
+    argc=n; argv=g_utf8_argv.data();
+}
+#endif
 int main(int argc,char** argv) {
+#ifdef _WIN32
+    utf8_argv(argc,argv);
+#endif
     fs::path root="NativeAI-data";
     bool log_ready=false;
     std::string cmd;
@@ -162,7 +190,13 @@ int main(int argc,char** argv) {
             // Vulkan on a dedicated card holds the offloaded share; host RAM keeps the rest plus 256 MiB of staging.
             std::optional<U> host_estimate=estimate, device_estimate;
             if(layers&&estimate) {
-                if(gpu.backend=="vulkan") { device_estimate=nativeai::gpu_share(*estimate,layers,*info.blocks); host_estimate=*estimate-*device_estimate+(256ULL<<20); }
+                if(gpu.backend=="vulkan") {
+                    // Weights and KV cache split by layer; the 25% + 1 GiB host headroom stays on the host.
+                    // The GPU also needs a compute buffer: 319 MiB measured for Qwen2.5-3B on a GTX 1650; allow 512 MiB.
+                    const U headroom=info.bytes/4+(1ULL<<30), core=*estimate>headroom?*estimate-headroom:*estimate;
+                    const U on_gpu=nativeai::gpu_share(core,layers,*info.blocks);
+                    device_estimate=on_gpu+(512ULL<<20); host_estimate=*estimate-on_gpu+(256ULL<<20);
+                }
                 else device_estimate=estimate;
             }
             show_bytes("Current memory planning ceiling",budget.memory_bytes,out);
@@ -186,7 +220,8 @@ int main(int argc,char** argv) {
                     else if(!engine_ok)out<<gpu_label<<" engine is not installed. "<<(gpu.backend=="metal"?"Build with ./setup-engine.sh --metal or choose CPU.":"Use the portable package that includes llama-cli-vulkan.exe, or choose CPU.")<<"\n";
                     else if(*device_estimate>gpu.budget) {
                         unsigned fit=0;
-                        if(gpu.backend=="vulkan")for(unsigned n=1;n<=*info.blocks+1;++n)if(nativeai::gpu_share(*estimate,n,*info.blocks)<=gpu.budget)fit=n;
+                        if(gpu.backend=="vulkan"){const U headroom=info.bytes/4+(1ULL<<30),core=*estimate>headroom?*estimate-headroom:*estimate;
+                            for(unsigned n=1;n<=*info.blocks+1;++n)if(nativeai::gpu_share(core,n,*info.blocks)+(512ULL<<20)<=gpu.budget)fit=n;}
                         out<<"The GPU budget is exceeded. "<<(fit?"Try "+std::to_string(fit)+" GPU layers or fewer, or choose CPU.":"Choose CPU or a smaller model.")<<"\n";
                     } else out<<"Thermal state is unsafe. Wait and try again.\n";
                     record(L::activity,"ADMISSION_DENIED",{{"command",cmd},{"backend",gpu.backend}});
@@ -244,5 +279,5 @@ int main(int argc,char** argv) {
         }
         std::cout<<"CPU inference available when local llama-cli is installed; experimental Metal/Vulkan GPU optional; OS-enforced limits and sandbox not implemented\nWorkspace: "<<fs::absolute(root)<<'\n';
         return 0;
-    } catch(const std::exception& e){record(L::error,"COMMAND_FAILED",{{"command",cmd}});std::cerr<<"NativeAI: "<<e.what()<<'\n';return 1;}
+    } catch(const std::exception& e){record(L::error,"COMMAND_FAILED",{{"command",cmd},{"reason",std::string(e.what()).substr(0,300)}});std::cerr<<"NativeAI: "<<e.what()<<'\n';return 1;}
 }
