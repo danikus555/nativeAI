@@ -23,10 +23,10 @@
 <label>CPU threads <select id="threads"><option value="0">Auto</option></select></label>
 </div>
 <div class="controls">
-<label>Compute backend <select id="backend"><option value="cpu">CPU (stable)</option><option value="metal">Metal (experimental)</option></select></label>
+<label>Compute backend <select id="backend"><option value="cpu">CPU (stable)</option><option value="metal">GPU (experimental)</option></select></label>
 <label>GPU layers <input id="gpuLayers" type="number" min="1" max="257" value="7" style="width:100%;margin-top:5px" disabled></label>
 <label>Seed (optional) <input id="seed" type="number" min="0" max="4294967294" placeholder="Random"></label>
-</div><small id="gpuInfo">Checking experimental Metal engine…</small>
+</div><small id="gpuInfo">Checking experimental GPU engine…</small>
 <label for="prompt">Prompt</label><textarea id="prompt" maxlength="850" placeholder="Ask a local model…"></textarea>
 <div class="row"><button id="inspect">Check requirements</button><button id="run" class="primary">Generate</button><button id="stop" disabled>Stop</button></div>
 <div id="message" role="status"></div>
@@ -39,7 +39,7 @@
 <small id="lastSample">Waiting for telemetry</small>
 <div><small>CPU utilization (%)</small><svg id="cpuGraph" viewBox="0 0 240 64" preserveAspectRatio="none" role="img" aria-label="Recent CPU utilization"><path class="grid" d="M0 16H240 M0 32H240 M0 48H240"/><polyline points=""/></svg></div>
 <div><small>Additional RAM budget (% of physical RAM)</small><svg id="ramGraph" viewBox="0 0 240 64" preserveAspectRatio="none" role="img" aria-label="Recent additional RAM budget fraction"><path class="grid" d="M0 16H240 M0 32H240 M0 48H240"/><polyline points=""/></svg></div>
-<details open><summary>Resource settings</summary><div class="row" style="margin-top:12px"><label for="reserveInput">RAM reserve (%)</label><input id="reserveInput" type="number" min="25" max="90" value="25"><button id="applyReserve">Apply</button></div><small>Minimum 25%. Advisory calculation, not an OS-enforced quota.</small></details>
+<details open><summary>Resource settings</summary><div class="row" style="margin-top:12px"><label for="reserveInput">RAM reserve (%)</label><input id="reserveInput" type="number" min="10" max="90" value="25"><button id="applyReserve">Apply</button></div><small>Default 25%, minimum 10%. Lower values let larger models run on a busy computer but leave less memory for other programs. Advisory, not an OS-enforced quota.</small></details>
 <details><summary>Hardware inventory</summary><pre id="hardware">Collecting local telemetry…</pre></details>
 <details><summary>Latest telemetry</summary><pre id="telemetry">No samples yet.</pre></details>
 </section></div></main>
@@ -54,7 +54,7 @@ function value(text,key){const line=text.split('\n').find(x=>x.startsWith(key+':
 function number(s){const n=parseFloat(s);return Number.isFinite(n)?n:null;}
 function graph(id,series,v){if(v===null)return;series.push(Math.min(100,Math.max(0,v)));if(series.length>60)series.shift();$(id).querySelector('polyline').setAttribute('points',series.map((y,i)=>((series.length===1?240:i/(series.length-1)*240).toFixed(2))+','+(64-y*.64).toFixed(2)).join(' '));}
 function status(text,full){
- if(full){$('hardware').textContent=text;const engine=value(text,'Metal engine'),candidate=value(text,'Metal candidate');metalReady=engine.startsWith('installed')&&candidate!=='no eligible dedicated device'&&candidate!=='—';$('gpuInfo').textContent=metalReady?candidate+' · Metal installed (runtime unverified) · 25% GPU reserve':'Metal unavailable. Run ./setup-engine.sh --metal; a dedicated eligible GPU is required.';if(!metalReady)$('backend').value='cpu';$('backend').options[1].disabled=!metalReady;$('gpuLayers').disabled=working||$('backend').value!=='metal';}$('telemetry').textContent=text;$('ram').textContent=value(text,'Additional memory planning ceiling');$('cpu').textContent=value(text,'CPU load (system sample)');$('disk').textContent=value(text,'Workspace disk available');$('thermal').textContent='Thermal: '+value(text,'Thermal state');$('diskstate').textContent=value(text,'Storage state');const st=value(text,'Resource state');$('state').textContent=st;$('state').className=st==='NORMAL'?'':st==='WARNING'?'warn':'critical';$('diskstate').className=value(text,'Storage state').startsWith('NORMAL')?'':'warn';
+ if(full){$('hardware').textContent=text;const engine=value(text,'GPU engine'),candidate=value(text,'GPU candidate'),kind=value(text,'GPU backend')==='vulkan'?'Vulkan':'Metal';metalReady=engine.startsWith('installed')&&candidate!=='no eligible dedicated device'&&candidate!=='—';$('backend').options[1].textContent=metalReady?kind+' GPU (experimental)':'GPU (experimental)';$('gpuInfo').textContent=metalReady?candidate+' · '+kind+' installed (runtime unverified) · 25% GPU reserve · '+value(text,'GPU planning ceiling (25% reserve; not free VRAM)')+' GPU ceiling':candidate!=='no eligible dedicated device'&&candidate!=='—'?candidate+' found, but its GPU engine is not installed.':'GPU unavailable: no eligible dedicated GPU found.';if(!metalReady)$('backend').value='cpu';$('backend').options[1].disabled=!metalReady;$('gpuLayers').disabled=working||$('backend').value!=='metal';}$('telemetry').textContent=text;$('ram').textContent=value(text,'Additional memory planning ceiling');$('cpu').textContent=value(text,'CPU load (system sample)');$('disk').textContent=value(text,'Workspace disk available');$('thermal').textContent='Thermal: '+value(text,'Thermal state');$('diskstate').textContent=value(text,'Storage state');const st=value(text,'Resource state');$('state').textContent=st;$('state').className=st==='NORMAL'?'':st==='WARNING'?'warn':'critical';$('diskstate').className=value(text,'Storage state').startsWith('NORMAL')?'':'warn';
  const reserve=number(value(text,'Reserve policy'));if(reserve!==null){$('reserveLabel').textContent='Reserve: '+reserve+'%';if(previousReserve!==reserve){$('reserveInput').value=reserve;previousReserve=reserve;}}
  const next=number(value(text,'Suggested CPU workers'));if(next!==null&&next!==maxThreads){maxThreads=next;const old=$('threads').value;$('threads').replaceChildren();for(const n of [0,...Array.from({length:Math.min(1024,next)},(_,i)=>i+1)]){const o=document.createElement('option');o.value=n;o.textContent=n===0?'Auto ('+next+')':n;$('threads').appendChild(o);}if(+old<=next)$('threads').value=old;}
  const total=number(value(text,'Physical RAM')),available=number(value(text,'Additional memory planning ceiling'));
@@ -83,7 +83,7 @@ function renderAnswer(text){
 function finishStatus(data){
  if(data.stopped)return 'Stopped by user.';
  if(data.exit===2)return 'Resource check denied.';
- if(data.exit!==0)return 'Inference failed (exit '+data.exit+'). Choose CPU if Metal failed.';
+ if(data.exit!==0)return 'Inference failed (exit '+data.exit+'). Choose CPU if the GPU run failed.';
  const gpu=data.log.match(/offloaded (\d+)\/(\d+) layers to GPU/i);
  $('actualLayers').textContent=gpu?gpu[1]+'/'+gpu[2]:requestedLayers?'Unverified':'0';
  if(requestedLayers&&(!gpu||+gpu[1]===0))return 'Finished, but GPU offload was not confirmed. Inspect technical logs.';
@@ -115,7 +115,7 @@ function getLayers(){const n=$('backend').value==='cpu'?0:+$('gpuLayers').value;
 $('backend').onchange=()=>busy(working,currentAction);
 $('run').onclick=()=>{const p=$('prompt').value,context=+$('context').value,tokens=+$('tokens').value;if(new TextEncoder().encode(p).length+tokens+64>context){$('message').textContent='Increase context or shorten prompt/output limit.';return;}const layers=getLayers(),seed=$('seed').value===''?null:+$('seed').value;if(layers===null)return;if(seed!==null&&(!Number.isInteger(seed)||seed<0||seed>4294967294)){$('message').textContent='Invalid seed.';return;}requestedLayers=layers;requestedTokens=tokens;post('run',{model:$('model').value,prompt:p,context,tokens,threads:+$('threads').value,gpuLayers:layers,seed});};
 $('stop').onclick=()=>{$('stop').disabled=true;post('stop');};
-$('applyReserve').onclick=()=>{const percent=+$('reserveInput').value;if(!Number.isInteger(percent)||percent<25||percent>90){$('message').textContent='Reserve must be between 25 and 90.';return;}post('set-reserve',{percent});};
+$('applyReserve').onclick=()=>{const percent=+$('reserveInput').value;if(!Number.isInteger(percent)||percent<10||percent>90){$('message').textContent='Reserve must be between 10 and 90.';return;}post('set-reserve',{percent});};
 $('saveAnswer').onclick=()=>post('save',{kind:'answer',text:answer});$('saveLog').onclick=()=>post('save',{kind:'log',text:logs});
 $('model').onchange=$('prompt').oninput=()=>busy(working,currentAction);
 setInterval(()=>{if($('auto').checked)post('telemetry');},4000);

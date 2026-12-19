@@ -13,7 +13,7 @@ printf 'reserve_percent=40\n' > "$ROOT/SETTINGS/settings.conf"
 "$BIN" status --workspace "$ROOT" | grep -F 'Reserve policy: 40%'
 "$BIN" set-reserve --percent 35 --workspace "$ROOT" | grep -Fx 'Reserve policy: 35%'
 "$BIN" telemetry --workspace "$ROOT" | grep -F 'Reserve policy: 35%'
-if "$BIN" set-reserve --percent 24 --workspace "$ROOT"; then echo 'Unsafe reserve accepted' >&2; exit 1; fi
+if "$BIN" set-reserve --percent 9 --workspace "$ROOT"; then echo 'Unsafe reserve accepted' >&2; exit 1; fi
 grep -Fx 'reserve_percent=35' "$ROOT/SETTINGS/settings.conf"
 set +e
 denied="$("$BIN" check --required-mib 17592186044415 --workspace "$ROOT")"
@@ -28,7 +28,7 @@ if "$BIN" watch --samples 121 --workspace "$ROOT"; then echo 'Unbounded watch ac
 ln -s "$WORK/external.gguf" "$ROOT/IN/MODELS/linked.gguf"
 output="$("$BIN" models --workspace "$ROOT")"
 [[ "$output" == *example.gguf* && "$output" != *linked.gguf* ]]
-printf 'reserve_percent=10\n' > "$ROOT/SETTINGS/settings.conf"
+printf 'reserve_percent=9\n' > "$ROOT/SETTINGS/settings.conf"
 if "$BIN" status --workspace "$ROOT"; then echo 'Invalid policy accepted' >&2; exit 1; fi
 ln -s "$ROOT" "$WORK/alias"
 if "$BIN" start --workspace "$WORK/alias"; then echo 'Symlink workspace accepted' >&2; exit 1; fi

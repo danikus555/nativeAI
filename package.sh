@@ -25,10 +25,10 @@ cp "$1" "$PKG/engine/llama-cli"
 cp -R "$2/." "$PKG/notices/cpu/"
 cp "$ROOT/README.md" "$PKG/"
 cp "$ROOT/docs/PACKAGING.md" "$PKG/"
+mkdir "$PKG/ui"
+cp "$ROOT/ui/index.html" "$ROOT/ui/web-bridge.js" "$PKG/ui/"
 if [[ "$OS" == Darwin ]]; then
   cp "$ROOT/build/nativeai-gui" "$PKG/bin/"
-  mkdir "$PKG/ui"
-  cp "$ROOT/ui/index.html" "$PKG/ui/"
 fi
 if [[ $# == 4 ]]; then
   mkdir -p "$PKG/engine-metal" "$PKG/notices/metal"

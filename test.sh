@@ -34,5 +34,10 @@ fi
   "$ROOT/build/utf8_test"
   "$COMPILER" "${flags[@]}" "$ROOT/tests/logger_test.cpp" "$ROOT/src/logger.cpp" -lz -o "$ROOT/build/logger_test"
   "$ROOT/build/logger_test"
+  "$COMPILER" "${flags[@]}" "$ROOT/tests/json_test.cpp" "$ROOT/src/json_lite.cpp" "$ROOT/src/sha256.cpp" -o "$ROOT/build/json_test"
+  "$ROOT/build/json_test"
 bash "$ROOT/tests/cli_test.sh" "$ROOT/build/nativeai"
 bash "$ROOT/tests/launchers_test.sh"
+# Local web service API tests (developer-only; needs python3, uses a fixture CLI, no inference).
+if command -v python3 >/dev/null 2>&1; then python3 "$ROOT/tests/server_api_test.py" "$ROOT/build/nativeai"
+else echo 'python3 not found: skipped native server API tests.'; fi

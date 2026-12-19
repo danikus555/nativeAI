@@ -9,6 +9,7 @@
 #include <unistd.h>
 #endif
 #include <array>
+#include <cstdio>
 #include <cerrno>
 #include <stdexcept>
 #include <cstdlib>
@@ -23,8 +24,11 @@ struct Fd {
     Fd& operator=(const Fd&)=delete;
 };
 void safe_dir(const fs::path& p) {
-    fs::path prefix;
-    for(const auto& part:fs::absolute(p)) {
+    // Start at the root ("/" or "C:\\"): a bare Windows drive name such as "C:"
+    // is not a directory path, and stat() on it can fail on Windows runtimes.
+    const auto absolute=fs::absolute(p);
+    fs::path prefix=absolute.root_path();
+    for(const auto& part:absolute.relative_path()) {
         prefix/=part;
         auto s=fs::symlink_status(prefix);
         if(fs::is_symlink(s))throw std::runtime_error("log symlink");
@@ -113,14 +117,30 @@ bool rotate(const fs::path& logs,const std::string& today) {
     }
     return ok;
 }
+// ISO 8601 basic offset (+0200), as on POSIX. Windows strftime("%z") prints a zone name instead.
+std::string utc_offset(std::time_t now,const std::tm& local){
+    std::tm utc{};
+#ifdef _WIN32
+    if(gmtime_s(&utc,&now)!=0)return "";
+#else
+    if(!gmtime_r(&now,&utc))return "";
+#endif
+    long days=local.tm_year!=utc.tm_year?(local.tm_year>utc.tm_year?1L:-1L):static_cast<long>(local.tm_yday-utc.tm_yday);
+    long minutes=days*1440L+(local.tm_hour-utc.tm_hour)*60L+(local.tm_min-utc.tm_min);
+    char buf[24];const long a=minutes<0?-minutes:minutes;
+    std::snprintf(buf,sizeof(buf),"%c%02ld%02ld",minutes<0?'-':'+',a/60,a%60);
+    return buf;
+}
 std::string date(const std::tm& tm,const char* format){
     char buf[64];if(!std::strftime(buf,sizeof(buf),format,&tm))throw std::runtime_error("log date failed");return buf;
 }
 }
+namespace { thread_local std::string g_last_log_error; }
+std::string last_log_error(){return g_last_log_error;}
 bool log_event(const fs::path& workspace,LogLevel level,std::string_view component,std::string_view event,LogFields fields,std::string_view session,std::string_view request,std::time_t now,bool force_rotation) noexcept {
     try {
         // Never create a workspace as a side effect of logging an invalid command.
-        if(!fs::is_directory(workspace/"LOGS"))return false;
+        if(!fs::is_directory(workspace/"LOGS")){g_last_log_error="LOGS folder missing";return false;}
         auto logs=workspace/"LOGS";safe_dir(logs);
         Fd lock(open((logs/".rotation.lock").string().c_str(),O_RDWR|O_CREAT|O_NOFOLLOW|O_NONBLOCK,0600));regular(lock.value);
         while(flock(lock.value,LOCK_EX)!=0){if(errno!=EINTR)throw std::runtime_error("log lock failed");}
@@ -139,11 +159,14 @@ bool log_event(const fs::path& workspace,LogLevel level,std::string_view compone
         const auto fallback=std::to_string(now)+"-"+std::to_string(getpid());
         auto sid=identifier(session,"NATIVEAI_SESSION_ID",fallback);
         auto rid=identifier(request,"NATIVEAI_REQUEST_ID",fallback);
-        std::string line="{\"timestamp\":"+json(date(tm,"%Y-%m-%dT%H:%M:%S%z"))+",\"level\":"+json(level==LogLevel::error?"ERROR":"INFO")+",\"session_id\":"+json(sid)+",\"request_id\":"+json(rid)+",\"task_id\":"+json(rid)+",\"component\":"+json(component)+",\"event\":"+json(event)+",\"data\":{";
+        std::string line="{\"timestamp\":"+json(date(tm,"%Y-%m-%dT%H:%M:%S")+utc_offset(now,tm))+",\"level\":"+json(level==LogLevel::error?"ERROR":"INFO")+",\"session_id\":"+json(sid)+",\"request_id\":"+json(rid)+",\"task_id\":"+json(rid)+",\"component\":"+json(component)+",\"event\":"+json(event)+",\"data\":{";
         bool first=true;
         for(auto [key,value]:fields){if(!first)line+=',';first=false;line+=json(key)+":"+json(value);}
         line+="}}\n";write_all(out.value,line);
+        if(!rotated)g_last_log_error="rotation of older log files failed";
         return rotated;
-    }catch(...){return false;}
+    }catch(const fs::filesystem_error& e){g_last_log_error=std::string("filesystem: ")+e.code().message();return false;}
+    catch(const std::exception& e){g_last_log_error=std::string(e.what())+" (errno "+std::to_string(errno)+")";return false;}
+    catch(...){g_last_log_error="unknown";return false;}
 }
 }

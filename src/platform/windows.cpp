@@ -61,6 +61,9 @@ Hardware detect_hardware(const std::string& workspace,bool discover_gpus) {
                 if(FAILED(adapter->GetDesc1(&d)) || (d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE)) continue;
                 Gpu g; g.name=utf8(d.Description);
                 if(d.DedicatedVideoMemory) g.driver_memory_bytes=d.DedicatedVideoMemory;
+                // Integrated adapters report a small carve-out; 1 GiB or more is treated as a discrete card.
+                if(d.DedicatedVideoMemory>=(SIZE_T(1)<<30)) { g.memory_kind="dedicated"; g.dedicated_bytes=d.DedicatedVideoMemory; }
+                else if(d.DedicatedVideoMemory) g.memory_kind="integrated";
                 h.gpus.push_back(std::move(g));
             }
         }

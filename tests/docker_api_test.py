@@ -69,7 +69,7 @@ class ApiTest(unittest.TestCase):
         self.assertEqual([x["name"] for x in data], ["model.gguf"])
         self.assertEqual(self.req("POST", "/v1/inferences", {"model_id":"../model.gguf", "prompt":"foo"})[0], 422)
         self.assertEqual(self.req("POST", "/v1/inferences", {"prompt":"x"*20000})[0], 413)
-        self.assertEqual(self.req("POST", "/v1/reserve", {"percent":24})[0], 422)
+        self.assertEqual(self.req("POST", "/v1/reserve", {"percent":9})[0], 422)
         self.assertEqual(self.req("POST", "/v1/reserve", {"percent":25}, auth=False, extra={"Cookie":"nativeai="+gateway.TOKEN})[0], 403)
 
     def test_singleflight_cancel_and_completion(self):

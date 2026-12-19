@@ -2,6 +2,10 @@
 // Browser transport for the existing native UI. No external dependencies.
 (() => {
   let catalogue = new Map(), active = null, polling = false, sample = false;
+  // The native service describes itself through /v1/health; the Docker transport does not.
+  let service = {models_label:"Docker · models/ (read-only host folder)",
+    models_hint:"Copy trusted GGUF files into the repository models/ folder, then Refresh models.",
+    gpu_info:"Docker CPU backend · native GPU telemetry is not available here."};
   const receive = data => window.nativeReceive(data);
   const api = async (path, method = "GET", data) => {
     const options = {method, credentials: "same-origin", cache: "no-store"};
@@ -17,7 +21,7 @@
   async function scan() {
     const items = await api("models");
     catalogue = new Map(items.map(item => [item.name, item.id]));
-    receive({type:"models", workspace:"Docker · models/ (read-only host folder)", items:[...catalogue.keys()]});
+    receive({type:"models", workspace:service.models_label, items:[...catalogue.keys()]});
   }
   async function watch(id) {
     if (polling) return;
@@ -49,9 +53,12 @@
     try {
       if (action === "start") {
         receive({type:"busy", action});
+        const health = await api("health");
+        if (health.transport === "native") service = {models_label:health.models_label, models_hint:health.models_hint, gpu_info:null};
         const result = await api("status");
         receive({type:"result", action, ...result});
-        document.getElementById("gpuInfo").textContent = "Docker CPU backend · native GPU telemetry is not available here.";
+        // The native service reports its GPU engine in the status text, which the UI already shows.
+        if (service.gpu_info) document.getElementById("gpuInfo").textContent = service.gpu_info;
         await scan();
       } else if (action === "models") {
         await scan();
@@ -67,6 +74,7 @@
       } else if (action === "inspect" || action === "run") {
         receive({type:"busy", action});
         const request = {model_id:catalogue.get(data.model), context:data.context};
+        if (data.gpuLayers) request.gpu_layers = data.gpuLayers;
         if (action === "inspect") {
           receive({type:"result", action, ...await api("inspect", "POST", request)});
         } else {
@@ -84,7 +92,7 @@
         receive({type:"busy", action});
         receive({type:"result", action, ...await api("reserve", "POST", {percent:data.percent})});
       } else if (action === "choose") {
-        receive({type:"saved", text:"Copy trusted GGUF files into the repository models/ folder, then Refresh models."});
+        receive({type:"saved", text:service.models_hint});
       } else if (action === "save") {
         const url = URL.createObjectURL(new Blob([data.text], {type:"text/plain"}));
         const link = document.createElement("a");

@@ -23,7 +23,7 @@ COPY --from=build /build/nativeai /usr/local/bin/nativeai
 COPY --from=build /engine/build/bin/llama-cli /usr/local/bin/llama-cli
 COPY --from=build /engine/LICENSE /opt/nativeai/llama-license
 COPY ui/index.html /opt/nativeai/index.html
-COPY docker/server.py docker/web-bridge.js /opt/nativeai/
+COPY docker/server.py ui/web-bridge.js /opt/nativeai/
 ENV NATIVEAI_ENGINE=/usr/local/bin/llama-cli PYTHONDONTWRITEBYTECODE=1
 USER 10001:10001
 WORKDIR /workspace

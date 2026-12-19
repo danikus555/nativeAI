@@ -28,7 +28,7 @@ fi
 # No dependency downloads; compile with the local toolchain. Publish only a successful build.
 TMP="$(mktemp "$ROOT/build/nativeai.XXXXXX")"
 trap 'rm -f -- "$TMP"' EXIT
-"$COMPILER" "${flags[@]}" "$ROOT/src/main.cpp" "$ROOT/src/logger.cpp" "$ROOT/src/model.cpp" "$ROOT/src/budget.cpp" "$ROOT/src/workspace.cpp" "$ROOT/src/platform/posix.cpp" "$ROOT/src/platform/common.cpp" "$ROOT/src/pressure.cpp" "${platform_sources[@]}" "${platform_flags[@]}" -lz -o "$TMP"
+"$COMPILER" "${flags[@]}" "$ROOT/src/main.cpp" "$ROOT/src/logger.cpp" "$ROOT/src/model.cpp" "$ROOT/src/budget.cpp" "$ROOT/src/workspace.cpp" "$ROOT/src/platform/posix.cpp" "$ROOT/src/platform/common.cpp" "$ROOT/src/pressure.cpp" "$ROOT/src/server.cpp" "$ROOT/src/json_lite.cpp" "$ROOT/src/sha256.cpp" "$ROOT/src/platform/posix_service.cpp" "${platform_sources[@]}" "${platform_flags[@]}" -lz -o "$TMP"
 mv -f -- "$TMP" "$ROOT/build/nativeai"
 if [[ "$(uname -s)" == Darwin ]]; then
   "$COMPILER" -std=c++20 -O2 -Wall -Wextra -fobjc-arc -I"$ROOT/include" "$ROOT/src/gui/macos_gui.mm" "$ROOT/src/logger.cpp" -lz -framework Cocoa -framework WebKit -o "$ROOT/build/nativeai-gui"
