@@ -44,7 +44,7 @@ static void help() {
     "inspect  --model FILE: inspect GGUF header / estimate memory\n"
     "run      --model FILE --prompt TEXT [--context N] [--tokens N] [--threads N]: run local inference [--gpu-layers N] [--seed N]; 0 = CPU\n"
     "telemetry   Sample counters without GPU rediscovery\n"
-    "set-reserve --percent N: save memory reserve (25..90)\n"
+    "set-reserve --percent N: save memory reserve (10..90, default 25)\n"
     "serve    [--port N] [--open yes|no]: local web UI and API on http://127.0.0.1:N (default 8765), Ctrl-C to stop\n";
 }
 static void print_hardware(const nativeai::Hardware& h) {
@@ -87,7 +87,7 @@ int main(int argc,char** argv) {
     bool log_ready=false;
     auto record=[&](nativeai::LogLevel level,std::string_view event,nativeai::LogFields fields={},bool rotate=false){
         if(log_ready && !nativeai::log_event(root,level,"core",event,fields,{},{},std::time(nullptr),rotate))
-            std::cerr<<"NativeAI: log write or rotation incomplete; check LOGS permissions and disk space.\n";
+            std::cerr<<"NativeAI: log write or rotation incomplete ("<<nativeai::last_log_error()<<"); check LOGS permissions and disk space.\n";
     };
     using L=nativeai::LogLevel;
     try {

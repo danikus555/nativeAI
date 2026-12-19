@@ -253,7 +253,7 @@ class Handler(BaseHTTPRequestHandler):
             body = self.body()
             if not isinstance(body, dict) or set(body) != {"percent"}:
                 raise ValueError("invalid reserve")
-            args = ["set-reserve", "--percent", str(number(body, "percent", 25, 25, 90))]
+            args = ["set-reserve", "--percent", str(number(body, "percent", 25, 10, 90))]
         if args:
             if not COMMANDS.acquire(blocking=False):
                 return self.error(429, "busy")

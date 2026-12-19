@@ -9,6 +9,8 @@ int main() {
     assert(b.memory_bytes==2200 && b.suggested_workers==9);
     h.ram_available=700; assert(nativeai::plan_budget(h,25).memory_bytes==0);
     h.ram_available=4000; assert(nativeai::plan_budget(h,25).memory_bytes==2400);
+    assert(nativeai::plan_budget(h,10).memory_bytes==2880); // 10% minimum reserve
+    { bool low=false; try { (void)nativeai::plan_budget(h,9); } catch (const std::invalid_argument&) { low=true; } assert(low); }
     h.ram_available.reset(); assert(!nativeai::plan_budget(h,25).memory_bytes);
     h.ram_total=101; h.ram_available=101; assert(nativeai::plan_budget(h,25).memory_bytes==75);
     h.logical_cores=1; assert(nativeai::plan_budget(h,90).suggested_workers==1);

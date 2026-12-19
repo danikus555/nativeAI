@@ -39,7 +39,7 @@
 <small id="lastSample">Waiting for telemetry</small>
 <div><small>CPU utilization (%)</small><svg id="cpuGraph" viewBox="0 0 240 64" preserveAspectRatio="none" role="img" aria-label="Recent CPU utilization"><path class="grid" d="M0 16H240 M0 32H240 M0 48H240"/><polyline points=""/></svg></div>
 <div><small>Additional RAM budget (% of physical RAM)</small><svg id="ramGraph" viewBox="0 0 240 64" preserveAspectRatio="none" role="img" aria-label="Recent additional RAM budget fraction"><path class="grid" d="M0 16H240 M0 32H240 M0 48H240"/><polyline points=""/></svg></div>
-<details open><summary>Resource settings</summary><div class="row" style="margin-top:12px"><label for="reserveInput">RAM reserve (%)</label><input id="reserveInput" type="number" min="25" max="90" value="25"><button id="applyReserve">Apply</button></div><small>Minimum 25%. Advisory calculation, not an OS-enforced quota.</small></details>
+<details open><summary>Resource settings</summary><div class="row" style="margin-top:12px"><label for="reserveInput">RAM reserve (%)</label><input id="reserveInput" type="number" min="10" max="90" value="25"><button id="applyReserve">Apply</button></div><small>Default 25%, minimum 10%. Lower values let larger models run on a busy computer but leave less memory for other programs. Advisory, not an OS-enforced quota.</small></details>
 <details><summary>Hardware inventory</summary><pre id="hardware">Collecting local telemetry…</pre></details>
 <details><summary>Latest telemetry</summary><pre id="telemetry">No samples yet.</pre></details>
 </section></div></main>
@@ -115,7 +115,7 @@ function getLayers(){const n=$('backend').value==='cpu'?0:+$('gpuLayers').value;
 $('backend').onchange=()=>busy(working,currentAction);
 $('run').onclick=()=>{const p=$('prompt').value,context=+$('context').value,tokens=+$('tokens').value;if(new TextEncoder().encode(p).length+tokens+64>context){$('message').textContent='Increase context or shorten prompt/output limit.';return;}const layers=getLayers(),seed=$('seed').value===''?null:+$('seed').value;if(layers===null)return;if(seed!==null&&(!Number.isInteger(seed)||seed<0||seed>4294967294)){$('message').textContent='Invalid seed.';return;}requestedLayers=layers;requestedTokens=tokens;post('run',{model:$('model').value,prompt:p,context,tokens,threads:+$('threads').value,gpuLayers:layers,seed});};
 $('stop').onclick=()=>{$('stop').disabled=true;post('stop');};
-$('applyReserve').onclick=()=>{const percent=+$('reserveInput').value;if(!Number.isInteger(percent)||percent<25||percent>90){$('message').textContent='Reserve must be between 25 and 90.';return;}post('set-reserve',{percent});};
+$('applyReserve').onclick=()=>{const percent=+$('reserveInput').value;if(!Number.isInteger(percent)||percent<10||percent>90){$('message').textContent='Reserve must be between 10 and 90.';return;}post('set-reserve',{percent});};
 $('saveAnswer').onclick=()=>post('save',{kind:'answer',text:answer});$('saveLog').onclick=()=>post('save',{kind:'log',text:logs});
 $('model').onchange=$('prompt').oninput=()=>busy(working,currentAction);
 setInterval(()=>{if($('auto').checked)post('telemetry');},4000);

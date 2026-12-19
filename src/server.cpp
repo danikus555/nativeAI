@@ -489,7 +489,7 @@ private:
         if (m == "POST" && p == "/v1/reserve") {
             auto body = parse_body(r);
             if (body.size() != 1 || !body.count("percent")) throw InvalidRequest("invalid reserve");
-            args = {"set-reserve", "--percent", std::to_string(number(body, "percent", 25, 25, 90))};
+            args = {"set-reserve", "--percent", std::to_string(number(body, "percent", 25, 10, 90))};
             reserve = true;
         }
         if (args.empty()) return error(404, "not implemented");

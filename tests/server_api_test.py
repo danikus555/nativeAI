@@ -109,7 +109,7 @@ class NativeServerTest(unittest.TestCase):
         self.assertEqual(self.req("POST", "/v1/inferences", {"model_id": model, "prompt": "x", "extra": 1})[0], 422)
         self.assertEqual(self.req("POST", "/v1/inferences", {"model_id": model, "prompt": "x", "threads": True})[0], 422)
         self.assertEqual(self.req("POST", "/v1/inferences", raw='{"model_id":1')[0], 422)
-        self.assertEqual(self.req("POST", "/v1/reserve", {"percent": 24})[0], 422)
+        self.assertEqual(self.req("POST", "/v1/reserve", {"percent": 9})[0], 422)
         self.assertEqual(self.req("GET", "/v1/unknown")[0], 404)
 
     def test_command_result_is_utf8_json(self):

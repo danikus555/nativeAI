@@ -154,7 +154,7 @@ static BOOL validNumber(id value,NSInteger min,NSInteger max) {
     if(self.task)return;
     if([action isEqualToString:@"save"]){[self save:data];return;}
     if([action isEqualToString:@"set-reserve"]){
-        id percent=data[@"percent"];if(!validNumber(percent,25,90))return;
+        id percent=data[@"percent"];if(!validNumber(percent,10,90))return;
         [self launch:action args:@[@"set-reserve",@"--percent",[percent stringValue]]];return;
     }
     if([action isEqualToString:@"choose"]){

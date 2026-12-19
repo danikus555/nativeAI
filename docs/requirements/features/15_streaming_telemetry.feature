@@ -16,7 +16,7 @@ Feature: Streaming response and live resource monitoring
 
   Scenario: User changes resource reserve
     Given the user has a valid workspace
-    When the user requests a RAM reserve between 25 and 90 percent
+    When the user requests a RAM reserve between 10 and 90 percent
     Then the setting is atomically saved
     And later admission estimates use the updated policy
 

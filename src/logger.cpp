@@ -23,8 +23,11 @@ struct Fd {
     Fd& operator=(const Fd&)=delete;
 };
 void safe_dir(const fs::path& p) {
-    fs::path prefix;
-    for(const auto& part:fs::absolute(p)) {
+    // Start at the root ("/" or "C:\\"): a bare Windows drive name such as "C:"
+    // is not a directory path, and stat() on it can fail on Windows runtimes.
+    const auto absolute=fs::absolute(p);
+    fs::path prefix=absolute.root_path();
+    for(const auto& part:absolute.relative_path()) {
         prefix/=part;
         auto s=fs::symlink_status(prefix);
         if(fs::is_symlink(s))throw std::runtime_error("log symlink");
@@ -117,10 +120,12 @@ std::string date(const std::tm& tm,const char* format){
     char buf[64];if(!std::strftime(buf,sizeof(buf),format,&tm))throw std::runtime_error("log date failed");return buf;
 }
 }
+namespace { thread_local std::string g_last_log_error; }
+std::string last_log_error(){return g_last_log_error;}
 bool log_event(const fs::path& workspace,LogLevel level,std::string_view component,std::string_view event,LogFields fields,std::string_view session,std::string_view request,std::time_t now,bool force_rotation) noexcept {
     try {
         // Never create a workspace as a side effect of logging an invalid command.
-        if(!fs::is_directory(workspace/"LOGS"))return false;
+        if(!fs::is_directory(workspace/"LOGS")){g_last_log_error="LOGS folder missing";return false;}
         auto logs=workspace/"LOGS";safe_dir(logs);
         Fd lock(open((logs/".rotation.lock").string().c_str(),O_RDWR|O_CREAT|O_NOFOLLOW|O_NONBLOCK,0600));regular(lock.value);
         while(flock(lock.value,LOCK_EX)!=0){if(errno!=EINTR)throw std::runtime_error("log lock failed");}
@@ -143,7 +148,10 @@ bool log_event(const fs::path& workspace,LogLevel level,std::string_view compone
         bool first=true;
         for(auto [key,value]:fields){if(!first)line+=',';first=false;line+=json(key)+":"+json(value);}
         line+="}}\n";write_all(out.value,line);
+        if(!rotated)g_last_log_error="rotation of older log files failed";
         return rotated;
-    }catch(...){return false;}
+    }catch(const fs::filesystem_error& e){g_last_log_error=std::string("filesystem: ")+e.code().message();return false;}
+    catch(const std::exception& e){g_last_log_error=std::string(e.what())+" (errno "+std::to_string(errno)+")";return false;}
+    catch(...){g_last_log_error="unknown";return false;}
 }
 }
