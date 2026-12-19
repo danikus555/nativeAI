@@ -54,11 +54,11 @@
       if (action === "start") {
         receive({type:"busy", action});
         const health = await api("health");
-        if (health.transport === "native") service = {models_label:health.models_label, models_hint:health.models_hint,
-          gpu_info:"Local CPU backend · GPU telemetry is shown in the status text when the OS reports it."};
+        if (health.transport === "native") service = {models_label:health.models_label, models_hint:health.models_hint, gpu_info:null};
         const result = await api("status");
         receive({type:"result", action, ...result});
-        document.getElementById("gpuInfo").textContent = service.gpu_info;
+        // The native service reports its GPU engine in the status text, which the UI already shows.
+        if (service.gpu_info) document.getElementById("gpuInfo").textContent = service.gpu_info;
         await scan();
       } else if (action === "models") {
         await scan();
@@ -74,6 +74,7 @@
       } else if (action === "inspect" || action === "run") {
         receive({type:"busy", action});
         const request = {model_id:catalogue.get(data.model), context:data.context};
+        if (data.gpuLayers) request.gpu_layers = data.gpuLayers;
         if (action === "inspect") {
           receive({type:"result", action, ...await api("inspect", "POST", request)});
         } else {

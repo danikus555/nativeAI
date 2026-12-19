@@ -19,6 +19,8 @@ goto launch
 set "BIN=%~dp0bin\nativeai.exe"
 set "NATIVEAI_ENGINE=%~dp0bin\llama-cli.exe"
 set "NATIVEAI_METAL_ENGINE="
+set "NATIVEAI_VULKAN_ENGINE="
+if exist "%~dp0bin\llama-cli-vulkan.exe" set "NATIVEAI_VULKAN_ENGINE=%~dp0bin\llama-cli-vulkan.exe"
 if not exist "%BIN%" goto incomplete
 if not exist "%NATIVEAI_ENGINE%" goto incomplete
 :launch

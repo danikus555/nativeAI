@@ -371,8 +371,8 @@ private:
     }
 
     std::vector<std::string> inference_args(const json::Object& body, bool inspect) const {
-        static const std::vector<std::string> inspect_keys{"model_id", "context"};
-        static const std::vector<std::string> run_keys{"model_id", "context", "prompt", "max_output_tokens", "threads", "seed"};
+        static const std::vector<std::string> inspect_keys{"model_id", "context", "gpu_layers"};
+        static const std::vector<std::string> run_keys{"model_id", "context", "prompt", "max_output_tokens", "threads", "seed", "gpu_layers"};
         const auto& allowed = inspect ? inspect_keys : run_keys;
         for (const auto& [k, v] : body)
             if (std::find(allowed.begin(), allowed.end(), k) == allowed.end()) throw InvalidRequest("unknown field");
@@ -383,7 +383,7 @@ private:
         for (const auto& [name, mid] : models()) if (mid == *id) model = name;
         if (model.empty()) throw InvalidRequest("unknown model");
         auto context = number(body, "context", 2048, 128, 8192);
-        std::vector<std::string> args{inspect ? "inspect" : "run", "--model", model, "--context", std::to_string(context), "--gpu-layers", "0"};
+        std::vector<std::string> args{inspect ? "inspect" : "run", "--model", model, "--context", std::to_string(context), "--gpu-layers", std::to_string(number(body, "gpu_layers", 0, 0, 257))};
         if (inspect) return args;
         auto p_it = body.find("prompt");
         auto prompt = p_it == body.end() ? nullptr : std::get_if<std::string>(&p_it->second);

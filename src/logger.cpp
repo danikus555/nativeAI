@@ -9,6 +9,7 @@
 #include <unistd.h>
 #endif
 #include <array>
+#include <cstdio>
 #include <cerrno>
 #include <stdexcept>
 #include <cstdlib>
@@ -116,6 +117,20 @@ bool rotate(const fs::path& logs,const std::string& today) {
     }
     return ok;
 }
+// ISO 8601 basic offset (+0200), as on POSIX. Windows strftime("%z") prints a zone name instead.
+std::string utc_offset(std::time_t now,const std::tm& local){
+    std::tm utc{};
+#ifdef _WIN32
+    if(gmtime_s(&utc,&now)!=0)return "";
+#else
+    if(!gmtime_r(&now,&utc))return "";
+#endif
+    long days=local.tm_year!=utc.tm_year?(local.tm_year>utc.tm_year?1L:-1L):static_cast<long>(local.tm_yday-utc.tm_yday);
+    long minutes=days*1440L+(local.tm_hour-utc.tm_hour)*60L+(local.tm_min-utc.tm_min);
+    char buf[24];const long a=minutes<0?-minutes:minutes;
+    std::snprintf(buf,sizeof(buf),"%c%02ld%02ld",minutes<0?'-':'+',a/60,a%60);
+    return buf;
+}
 std::string date(const std::tm& tm,const char* format){
     char buf[64];if(!std::strftime(buf,sizeof(buf),format,&tm))throw std::runtime_error("log date failed");return buf;
 }
@@ -144,7 +159,7 @@ bool log_event(const fs::path& workspace,LogLevel level,std::string_view compone
         const auto fallback=std::to_string(now)+"-"+std::to_string(getpid());
         auto sid=identifier(session,"NATIVEAI_SESSION_ID",fallback);
         auto rid=identifier(request,"NATIVEAI_REQUEST_ID",fallback);
-        std::string line="{\"timestamp\":"+json(date(tm,"%Y-%m-%dT%H:%M:%S%z"))+",\"level\":"+json(level==LogLevel::error?"ERROR":"INFO")+",\"session_id\":"+json(sid)+",\"request_id\":"+json(rid)+",\"task_id\":"+json(rid)+",\"component\":"+json(component)+",\"event\":"+json(event)+",\"data\":{";
+        std::string line="{\"timestamp\":"+json(date(tm,"%Y-%m-%dT%H:%M:%S")+utc_offset(now,tm))+",\"level\":"+json(level==LogLevel::error?"ERROR":"INFO")+",\"session_id\":"+json(sid)+",\"request_id\":"+json(rid)+",\"task_id\":"+json(rid)+",\"component\":"+json(component)+",\"event\":"+json(event)+",\"data\":{";
         bool first=true;
         for(auto [key,value]:fields){if(!first)line+=',';first=false;line+=json(key)+":"+json(value);}
         line+="}}\n";write_all(out.value,line);

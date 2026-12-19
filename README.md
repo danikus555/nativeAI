@@ -163,6 +163,12 @@ GUI answer streaming filters known end markers, including chunk boundaries; the 
 Tests cover concurrent writers, day/month/year rollover, restart catch-up, gzip integrity, no overwrite, symlink skipping and split marker removal. 
 
 
+## Experimental Vulkan GPU on Windows
+
+The portable Windows package can include `bin\llama-cli-vulkan.exe`: llama.cpp b5046 built with `GGML_VULKAN=ON`, statically linked, importing only system DLLs and `vulkan-1.dll`, which NVIDIA, AMD and Intel graphics drivers install. No CUDA or SDK install. `run.cmd` sets `NATIVEAI_VULKAN_ENGINE` when that file is present.
+
+A GPU is eligible when DXGI reports at least 1 GiB of dedicated video memory; smaller carve-outs are treated as integrated. llama.cpp's Vulkan backend uses every discrete GPU by default, so the smallest eligible card governs. Admission keeps 25% of driver-reported dedicated memory in reserve (a capacity, not free VRAM), places the requested share of the model estimate (`layers / (blocks + 1)`) on the GPU and the rest plus 256 MiB of staging in host RAM. When the GPU share does not fit, Check requirements names the largest layer count that does. Metal admission is unchanged. Status: cross-compiled and unit-tested here; not yet run on a physical Windows GPU.
+
 ## v0.0.6 — experimental Metal on macOS
 
 Existing CPU operation remains the default. The separate Metal engine is built explicitly:

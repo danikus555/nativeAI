@@ -109,6 +109,8 @@ class NativeServerTest(unittest.TestCase):
         self.assertEqual(self.req("POST", "/v1/inferences", {"model_id": model, "prompt": "x", "extra": 1})[0], 422)
         self.assertEqual(self.req("POST", "/v1/inferences", {"model_id": model, "prompt": "x", "threads": True})[0], 422)
         self.assertEqual(self.req("POST", "/v1/inferences", raw='{"model_id":1')[0], 422)
+        self.assertEqual(self.req("POST", "/v1/inferences", {"model_id": model, "prompt": "x", "gpu_layers": 258})[0], 422)
+        self.assertEqual(self.req("POST", "/v1/inspect", {"model_id": model, "gpu_layers": -1})[0], 422)
         self.assertEqual(self.req("POST", "/v1/reserve", {"percent": 9})[0], 422)
         self.assertEqual(self.req("GET", "/v1/unknown")[0], 404)
 
