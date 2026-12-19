@@ -56,14 +56,14 @@ unsigned load_reserve(const fs::path& root) {
         if (found || line.rfind(key, 0) != 0) throw std::runtime_error("unknown or duplicate settings entry");
         const char* begin = line.data()+key.size(); const char* end = line.data()+line.size();
         const auto parsed = std::from_chars(begin, end, value);
-        if (parsed.ec != std::errc{} || parsed.ptr != end || value < 25 || value > 90) throw std::runtime_error("reserve_percent must be 25..90");
+        if (parsed.ec != std::errc{} || parsed.ptr != end || value < 10 || value > 90) throw std::runtime_error("reserve_percent must be 10..90");
         found = true;
     }
     if (!found || in.bad()) throw std::runtime_error("invalid settings");
     return value;
 }
 void save_reserve(const fs::path& root, unsigned reserve) {
-    if(reserve<25 || reserve>90) throw std::runtime_error("reserve_percent must be 25..90");
+    if(reserve<10 || reserve>90) throw std::runtime_error("reserve_percent must be 10..90");
     (void)load_reserve(root);
     const auto path=settings_file(root);
     std::ifstream in(path);
@@ -73,6 +73,7 @@ void save_reserve(const fs::path& root, unsigned reserve) {
         contents+=line+"\n";
     }
     if(in.bad())throw std::runtime_error("cannot read settings for update");
+    in.close(); // Windows cannot replace a file that is still open
 #ifdef _WIN32
     reject_symlinks(path); atomic_replace(path,contents);
 #else

@@ -1,6 +1,8 @@
 #pragma once
 #define WIN32_LEAN_AND_MEAN
+#ifndef NOMINMAX
 #define NOMINMAX
+#endif
 #include <windows.h>
 #include <io.h>
 #include <fcntl.h>
@@ -17,7 +19,9 @@
 #ifndef ENOTSUP
 #define ENOTSUP EINVAL
 #endif
+#ifndef S_ISREG
 #define S_ISREG(m) (((m)&_S_IFMT)==_S_IFREG)
+#endif
 #define stat _stat64
 #define fstat _fstat64
 #define close _close
@@ -28,7 +32,8 @@
 #define getpid _getpid
 #define lseek _lseeki64
 #define gzdopen gzdopen
-inline int open(const char* p,int flags,int mode=0600){
+// Named distinctly: MinGW io.h already declares a variadic open().
+inline int nativeai_win_open(const char* p,int flags,int mode=0600){
     if(flags&O_DIRECTORY){errno=EINVAL;return -1;}
     DWORD access=GENERIC_READ;
     if((flags&_O_RDWR)==_O_RDWR)access|=GENERIC_WRITE;
@@ -40,6 +45,7 @@ inline int open(const char* p,int flags,int mode=0600){
     int fd=_open_osfhandle(reinterpret_cast<intptr_t>(h),(flags&(_O_RDWR|_O_WRONLY|_O_APPEND))|_O_BINARY);
     if(fd<0)CloseHandle(h);return fd;
 }
+#define open nativeai_win_open
 inline int flock(int fd,int){OVERLAPPED o{};return LockFileEx(reinterpret_cast<HANDLE>(_get_osfhandle(fd)),LOCKFILE_EXCLUSIVE_LOCK,0,MAXDWORD,MAXDWORD,&o)?0:(errno=EACCES,-1);}
 inline int fsync(int fd){return _commit(fd);}
 inline int ftruncate(int fd,long long n){return _chsize_s(fd,n)?-1:0;}

@@ -118,3 +118,18 @@ Source build and tests are separate from packaging and execution. Portable consu
 ## Optional Docker distribution (implemented source preview)
 
 Browser → loopback-published HTTP adapter → existing native CLI → shared C++ policy and Linux platform adapter → bundled CPU llama.cpp. Native macOS UI/CLI remain separate transports over the same policy. This is not the full planned REST service; see [Docker ADR and operations](DOCKER.md) and [implemented subset contract](api/docker-openapi.yaml). Container telemetry describes visible Linux VM/cgroup resources rather than Windows/macOS physical sensors.
+
+
+## V0.0.7 — native local web service (implemented, Linux-tested)
+
+`nativeai serve` replaces the macOS-only window and the Python Docker transport as the common front end. `src/server.cpp` holds the portable HTTP/1.1 service, request validation, single-flight job coordinator and token handling; `include/nativeai/os_service.hpp` is the OS boundary (loopback sockets, child processes, executable path, stop signal, secure random, private files) with `posix_service.cpp` (POSIX sockets, fork/exec, process groups, /dev/urandom) and `windows_service.cpp` (Winsock, CreateProcessW with an explicit inherited-handle list, job objects with kill-on-close, BCryptGenRandom, ShellExecuteW). `json_lite.cpp` parses only flat request objects and emits ASCII-escaped JSON; `sha256.cpp` provides opaque model IDs and will back the model allowlist.
+
+```mermaid
+flowchart LR
+  B[Browser: ui/index.html + web-bridge.js] -->|cookie, same origin| S[nativeai serve on 127.0.0.1]
+  C[Local client] -->|bearer token| S
+  S -->|fixed argv, no shell| CLI[nativeai CLI: status, inspect, run, set-reserve]
+  CLI --> ENG[llama-cli]
+```
+
+The CLI stays the application boundary, so admission and policy are identical for GUI, CLI and API. The macOS AppKit window remains available. Not yet: persistent engine, internal-network listener with TLS, OS sandbox, typed telemetry schema. The Docker image still uses the Python transport and can move to the native service once a container-only listener option exists.

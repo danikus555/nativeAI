@@ -48,6 +48,13 @@ int main(){
     auto plan=nativeai::plan_metal(h);assert(plan.device==&h.gpus[1]&&plan.budget==(3ULL<<30));
     h.gpus[1].dedicated_bytes=2ULL<<30;assert(nativeai::plan_metal(h).budget==(3ULL<<29));
     h.gpus[1].metal_registry_id.reset();assert(!nativeai::plan_metal(h).device);
+    // Without a Metal registry ID (Windows/Linux) the dedicated card goes to Vulkan, which needs
+    // at least 1 GiB of driver-reported dedicated memory; the smallest eligible card governs.
+    {auto v=nativeai::plan_gpu(h);assert(v.device==&h.gpus[1]&&v.backend=="vulkan"&&v.engine_env=="NATIVEAI_VULKAN_ENGINE"&&v.budget==(3ULL<<29));}
+    {nativeai::Hardware w;nativeai::Gpu big;big.memory_kind="dedicated";big.dedicated_bytes=8ULL<<30;nativeai::Gpu small=big;small.dedicated_bytes=4ULL<<30;
+     nativeai::Gpu tiny=big;tiny.dedicated_bytes=512ULL<<20;w.gpus={big,small,tiny};auto v=nativeai::plan_vulkan(w);assert(v.device==&w.gpus[1]&&v.budget==(3ULL<<30));
+     w.gpus={tiny};assert(!nativeai::plan_gpu(w).device);}
+    assert(nativeai::gpu_share(3700,37,36)==3700&&nativeai::gpu_share(3700,18,36)==1800&&nativeai::gpu_share(3700,99,36)==3700&&nativeai::gpu_share(10,1,2)==4);
     denied=false;try{nativeai::run_llama("/bin/echo",path,m,"hello",1024,64,2,30);}catch(const std::runtime_error&){denied=true;}assert(denied);
     int fds[2];assert(pipe(fds)==0);pid=fork();assert(pid>=0);
     if(pid==0){close(fds[0]);dup2(fds[1],STDOUT_FILENO);close(fds[1]);try{nativeai::run_llama("/bin/echo",path,m,"hello",1024,64,2,7,42);}catch(...){_exit(1);}_exit(1);}

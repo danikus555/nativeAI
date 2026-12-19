@@ -6,6 +6,7 @@
 #include <algorithm>
 #ifdef _WIN32
 #include "nativeai/platform_io.hpp"
+#include <process.h>
 #else
 #include <unistd.h>
 #endif
@@ -119,8 +120,22 @@ int run_llama(const fs::path& engine,const fs::path& model,const ModelInfo& info
     std::vector<std::string> args={engine.string(),"-m",model.string(),"-p",formatted,"-n",std::to_string(tokens),"-c",std::to_string(context),"-t",std::to_string(threads),"-ngl",std::to_string(gpu_layers),"-b","128","--no-display-prompt","--no-conversation"};
     if(seed){args.push_back("--seed");args.push_back(std::to_string(*seed));}
 #ifdef _WIN32
-    args[2]=model.u8string().empty()?std::string{}:std::string(reinterpret_cast<const char*>(model.u8string().data()),model.u8string().size());
-    return launch_engine(engine,args);
+    // llama-cli b5046 reads argv in the ANSI code page on Windows, so non-English text in -p
+    // and non-ASCII paths are lost. Pass the prompt as a UTF-8 file and paths in ASCII/8.3 form.
+    args[2]=engine_path_arg(model);
+    const auto cache=model.parent_path().parent_path().parent_path()/"CACHE";
+    if(!fs::is_directory(cache))throw std::runtime_error("workspace CACHE folder missing; run start first");
+    const auto prompt_file=cache/("prompt-"+std::to_string(_getpid())+".txt");
+    {
+        std::ofstream out(prompt_file,std::ios::binary|std::ios::trunc);
+        // llama-cli drops one trailing newline from a prompt file; keep the template's final newline.
+        if(!out||!(out<<formatted<<'\n')||(out.close(),!out))throw std::runtime_error("cannot write prompt file");
+    }
+    args[3]="-f";args[4]=engine_path_arg(prompt_file);
+    int code=1;
+    try{code=launch_engine(engine,args);}catch(...){std::error_code ec;fs::remove(prompt_file,ec);throw;}
+    std::error_code ec;fs::remove(prompt_file,ec);
+    return code;
 #else
     std::vector<char*> raw;for(auto& x:args)raw.push_back(x.data());raw.push_back(nullptr);
     // Replace current process; never pass model/prompt to a shell.

@@ -14,6 +14,18 @@ Open [http://127.0.0.1:8765](http://127.0.0.1:8765). Put your trusted GGUF files
 
 This optional **CPU-only container preview** uses the existing C++ core and HTML UI through a local REST adapter. Docker build and real inference in the image are not yet verified. See [Docker operation and limitations](docs/DOCKER.md). Native GPU inference remains a separate native execution option.
 
+## Browser UI on Windows, Linux and macOS (native, v0.0.7 preview)
+
+The C++ core now serves the same HTML/CSS/JS interface itself. No Python, Docker, Node or browser framework is needed.
+
+```bash
+./run.sh web          # macOS or Linux: opens http://127.0.0.1:8765/ in the default browser
+run.cmd gui           # Windows: same interface in the default browser
+./build/nativeai serve --port 8765 --open no   # service only
+```
+
+The service binds to 127.0.0.1 only. The browser receives an HttpOnly, SameSite=Strict cookie; other local programs can use the bearer token written to `SETTINGS/api-token` in the workspace (user-only permissions, new on every start, deleted on exit). Foreign Host, Origin and cross-site requests are rejected. One inference runs at a time and can be cancelled; on Windows the child runs in a job object, on POSIX in its own process group, so cancellation and Ctrl-C leave no orphaned processes. The API is the one documented in [docs/api/docker-openapi.yaml](docs/api/docker-openapi.yaml), with `transport: "native"` in `/v1/health`. Every action still runs the same NativeAI CLI command, so admission and policy are unchanged. Internal-network access, TLS and a persistent engine are not implemented yet. Linux tests pass (including ASan and TSan runs); the Windows build is compile- and link-checked with MinGW but not yet run on a physical Windows machine; macOS is not yet tested.
+
 ## Start natively on macOS or Linux
 
 Open the cloned repository in Terminal, VS Code or IntelliJ IDEA and run:
@@ -53,7 +65,7 @@ NativeAI-data/
   CACHE/
 ```
 
-`start` creates missing directories and the initial settings file; it does not overwrite existing settings. Edit `reserve_percent=25` to a value from 25 through 90 for this prototype. `status` reports the detected platform, CPU, logical CPU count, physical and OS-reported available RAM, and estimates a resource budget. The estimate subtracts the configured physical RAM reserve from currently available RAM and floors it at zero. macOS uses a Mach-based estimate (total less anonymous, wired and compressed RAM, bounded below by reported free pages); this is a heuristic, not Activity Monitor’s Memory Pressure nor a promise of allocatable memory. Linux uses MemAvailable. The worker recommendation is advisory. Neither is an enforced limit. GPU discovery reports Metal devices on macOS and DRM PCI devices on Linux where available. Dedicated VRAM is reported only when a recognized registry property is present; Metal recommended working set is a separate estimate. Shared GPU RAM is not added to physical RAM. `models` lists .gguf candidates; `inspect` reads bounded metadata, not full tensor validation. CPU inference requires the local engine. No AI sandbox or full adaptive controller is enabled.
+`start` creates missing directories and the initial settings file; it does not overwrite existing settings. Edit `reserve_percent=25` to a value from 10 through 90 (default 25). Lower values let larger models run on a busy computer but leave less memory for other programs. `status` reports the detected platform, CPU, logical CPU count, physical and OS-reported available RAM, and estimates a resource budget. The estimate subtracts the configured physical RAM reserve from currently available RAM and floors it at zero. macOS uses a Mach-based estimate (total less anonymous, wired and compressed RAM, bounded below by reported free pages); this is a heuristic, not Activity Monitor’s Memory Pressure nor a promise of allocatable memory. Linux uses MemAvailable. The worker recommendation is advisory. Neither is an enforced limit. GPU discovery reports Metal devices on macOS and DRM PCI devices on Linux where available. Dedicated VRAM is reported only when a recognized registry property is present; Metal recommended working set is a separate estimate. Shared GPU RAM is not added to physical RAM. `models` lists .gguf candidates; `inspect` reads bounded metadata, not full tensor validation. CPU inference requires the local engine. No AI sandbox or full adaptive controller is enabled.
 
 ## Architecture and roadmap
 
@@ -117,7 +129,7 @@ Existing engine/model files in .deps and workspace are reused; no engine rebuild
 - Separate streaming answer and technical logs, with bounded UTF-8 decoding; performance figures parsed from the engine's final diagnostics (generation and prompt tokens/sec, reported total seconds).
 - Live telemetry every four seconds, using a distinct sample process without GPU discovery; CPU and RAM-budget history graphs show up to 60 recent samples, including during inference. Unavailable samples are not converted to zero. The state is advisory and does not change CPU frequency or terminate applications.
 - Select context, max output tokens and explicit CPU worker count (never above the current policy recommendation). Default GUI context/output is 2048/256; actual output may stop earlier. Compare thread counts manually under the same conditions.
-- Reserve policy of 25–90% saved atomically to the existing settings file, preserving comments. Changes are disabled in the GUI while inference runs.
+- Reserve policy of 10–90% (default 25%) saved atomically to the existing settings file, preserving comments. Changes are disabled in the GUI while inference runs.
 - Optional Save answer and Save log through a native file picker both defaulting to OUT in v0.0.5; no automatic persistent prompt/output logging.
 - CLI `telemetry`, `set-reserve --percent N`, and `run --threads N --context N --tokens N`.
 
@@ -150,6 +162,12 @@ GUI answer streaming filters known end markers, including chunk boundaries; the 
 
 Tests cover concurrent writers, day/month/year rollover, restart catch-up, gzip integrity, no overwrite, symlink skipping and split marker removal. 
 
+
+## Experimental Vulkan GPU on Windows
+
+The portable Windows package can include `bin\llama-cli-vulkan.exe`: llama.cpp b5046 built with `GGML_VULKAN=ON`, statically linked, importing only system DLLs and `vulkan-1.dll`, which NVIDIA, AMD and Intel graphics drivers install. No CUDA or SDK install. `run.cmd` sets `NATIVEAI_VULKAN_ENGINE` when that file is present.
+
+A GPU is eligible when DXGI reports at least 1 GiB of dedicated video memory; smaller carve-outs are treated as integrated. llama.cpp's Vulkan backend uses every discrete GPU by default, so the smallest eligible card governs. Admission keeps 25% of driver-reported dedicated memory in reserve (a capacity, not free VRAM), places the requested share of the model estimate (`layers / (blocks + 1)`) on the GPU and the rest plus 256 MiB of staging in host RAM. When the GPU share does not fit, Check requirements names the largest layer count that does. Metal admission is unchanged. Status: cross-compiled and unit-tested here; not yet run on a physical Windows GPU.
 
 ## v0.0.6 — experimental Metal on macOS
 

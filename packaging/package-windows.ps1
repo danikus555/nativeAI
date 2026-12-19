@@ -1,7 +1,9 @@
 param(
     [Parameter(Mandatory=$true)][string]$Engine,
     [Parameter(Mandatory=$true)][string]$Notices,
-    [string]$RuntimeDir = ''
+    [string]$RuntimeDir = '',
+    # Optional static Vulkan llama-cli; it needs only vulkan-1.dll, which the GPU driver installs.
+    [string]$VulkanEngine = ''
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -27,7 +29,16 @@ try {
     New-Item -ItemType Directory -Path $bin -Force | Out-Null
     Copy-Item -LiteralPath $native -Destination (Join-Path $bin 'nativeai.exe')
     Copy-Item -LiteralPath $Engine -Destination (Join-Path $bin 'llama-cli.exe')
+    if ($VulkanEngine) {
+        $VulkanEngine = (Resolve-Path -LiteralPath $VulkanEngine).Path
+        if ([IO.Path]::GetExtension($VulkanEngine) -ne '.exe') { throw 'Supply a trusted local Vulkan llama-cli.exe.' }
+        Copy-Item -LiteralPath $VulkanEngine -Destination (Join-Path $bin 'llama-cli-vulkan.exe')
+    }
     Copy-Item -LiteralPath (Join-Path $root 'run.cmd') -Destination $pkg
+    $ui = Join-Path $pkg 'ui'
+    New-Item -ItemType Directory -Path $ui | Out-Null
+    Copy-Item -LiteralPath (Join-Path $root 'ui\index.html') -Destination $ui
+    Copy-Item -LiteralPath (Join-Path $root 'ui\web-bridge.js') -Destination $ui
     Copy-Item -LiteralPath (Join-Path $root 'README.md') -Destination $pkg
     Copy-Item -LiteralPath (Join-Path $root 'docs\PACKAGING.md') -Destination $pkg
     Copy-Item -LiteralPath $Notices -Destination (Join-Path $pkg 'notices') -Recurse
