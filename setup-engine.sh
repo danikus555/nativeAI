@@ -27,7 +27,12 @@ if [[ "$(git -C "$DEST" rev-parse HEAD)" != "$(git -C "$DEST" rev-parse "refs/ta
   exit 1
 fi
 FLAGS=(-DCMAKE_BUILD_TYPE=Release -DGGML_METAL=OFF -DGGML_CUDA=OFF -DLLAMA_CURL=OFF -DBUILD_SHARED_LIBS=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_SERVER=OFF)
-if [[ "$(uname -s)" == Darwin ]]; then FLAGS+=(-DCMAKE_OSX_DEPLOYMENT_TARGET=12.0); fi
+if [[ "$(uname -s)" == Darwin ]]; then
+  # 11.0 so the engine also runs on Big Sur (e.g. Mac Pro 2013); pick an SDK the local clang can read.
+  source "$ROOT/scripts/macos-sdk.sh"; nativeai_pick_macos_sdk "${CXX:-c++}"
+  FLAGS+=(-DCMAKE_OSX_DEPLOYMENT_TARGET=11.0)
+  if [[ -n "${SDKROOT:-}" ]]; then FLAGS+=(-DCMAKE_OSX_SYSROOT="$SDKROOT"); fi
+fi
 if [[ "$MODE" == --metal ]]; then
   # Separate worktree: never modify or rebuild the working CPU executable.
   METAL="$ROOT/.deps/llama-metal"
