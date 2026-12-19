@@ -16,6 +16,8 @@ if ! command -v "$COMPILER" >/dev/null 2>&1; then
   echo 'C++ compiler not found. On macOS: xcode-select --install. On Debian/Ubuntu: sudo apt install build-essential.' >&2
   exit 1
 fi
+# shellcheck source=scripts/macos-sdk.sh
+source "$ROOT/scripts/macos-sdk.sh"; nativeai_pick_macos_sdk "$COMPILER"
 mkdir -p "$ROOT/build"
 flags=(-std=c++20 -O2 -Wall -Wextra -Wpedantic -pthread -I"$ROOT/include")
 platform_sources=()
